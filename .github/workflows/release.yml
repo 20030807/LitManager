@@ -16,6 +16,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Determine release version
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ($ref -match '^v(.+)$') {
+            $ver = $Matches[1]
+          } else {
+            $ver = "2.0.1"
+          }
+          "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Release version: $ver"
+
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -28,15 +40,33 @@ jobs:
         working-directory: app-native
         run: cargo build --release
 
-      - name: Package Windows executable
+      - name: Package portable Windows executable
         shell: pwsh
         run: Copy-Item "app-native/target/release/lit-manager.exe" "LitManager-windows-x64.exe" -Force
 
-      - name: Upload build artifact
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = $null
+          $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+          if ($cmd) {
+            $iscc = $cmd.Source
+          } elseif (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          } else {
+            Write-Host "Installing Inno Setup via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=$env:APP_VERSION" "installer/LitManager.iss"
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: LitManager-windows-x64
-          path: LitManager-windows-x64.exe
+          name: LitManager-windows-x64-v${{ env.APP_VERSION }}
+          path: |
+            LitManager-windows-x64.exe
+            dist-installer/LitManager-v*-Setup.exe
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -44,4 +74,6 @@ jobs:
         with:
           name: LitManager ${{ github.ref_name }}
           generate_release_notes: true
-          files: LitManager-windows-x64.exe
+          files: |
+            LitManager-windows-x64.exe
+            dist-installer/LitManager-v*-Setup.exe

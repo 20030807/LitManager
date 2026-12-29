@@ -18,11 +18,42 @@ pub fn resolve_data_dir() -> PathBuf {
     base
 }
 
+fn installed_data_root() -> PathBuf {
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        let p = PathBuf::from(local_app_data);
+        if !p.as_os_str().is_empty() {
+            return p.join("LitManager").join("data");
+        }
+    }
+    if let Ok(app_data) = std::env::var("APPDATA") {
+        let p = PathBuf::from(app_data);
+        if !p.as_os_str().is_empty() {
+            return p.join("LitManager").join("data");
+        }
+    }
+    std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join("data")
+}
+
+fn is_dir_writable(data_root: &Path) -> bool {
+    let storage = data_root.join("storage");
+    if fs::create_dir_all(&storage).is_err() {
+        return false;
+    }
+    let probe = data_root.join(".write_test");
+    if fs::write(&probe, b"ok").is_err() {
+        return false;
+    }
+    let _ = fs::remove_file(&probe);
+    true
+}
+
 fn default_data_root() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            // In dev/target builds, store data in project root instead of target/release
             let s = dir.to_string_lossy().to_lowercase();
+            // In dev/target builds, store data in project root instead of target/release
             if s.ends_with("target\\debug")
                 || s.ends_with("target\\release")
                 || s.ends_with("target/debug")
@@ -32,12 +63,24 @@ fn default_data_root() -> PathBuf {
                     return root.join("data");
                 }
             }
-            return dir.join("data");
+            // Installed mode: marker file written by Setup installer or Program Files directory
+            if dir.join(".installed").exists()
+                || s.contains("\\program files\\")
+                || s.contains("\\program files (x86)\\")
+                || s.contains("/program files/")
+                || s.contains("/program files (x86)/")
+            {
+                return installed_data_root();
+            }
+            // Portable mode if sibling data/ is writable, otherwise fall back to %LOCALAPPDATA%
+            let portable = dir.join("data");
+            if is_dir_writable(&portable) {
+                return portable;
+            }
+            return installed_data_root();
         }
     }
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("data")
+    installed_data_root()
 }
 
 pub fn sanitize_filename(name: &str) -> String {

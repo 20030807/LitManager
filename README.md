@@ -38,9 +38,14 @@
 ## 快速开始
 
 ### 方式一：直接使用 Release（推荐）
-1. 前往本仓库 [Releases](https://github.com/20030807/LitManager/releases) 下载 `LitManager-windows-x64.exe`。
-2. 将其放在任意可写文件夹（如 `D:\LitManager\`）中，双击即可运行。
-3. 首次运行会自动在程序同级目录创建 `data/`（包含 `library.db` 与托管附件），**整体备份 `data/` 目录即可完成全部备份与迁移**。
+前往本仓库 [Releases](https://github.com/20030807/LitManager/releases) 下载适合你的版本：
+
+- **标准安装版（推荐）**：`LitManager-vX.Y.Z-Setup.exe`
+  - 提供 Windows 安装向导，可自定义安装目录、自动创建桌面与开始菜单快捷方式，并支持系统「应用与功能」一键卸载。
+  - 安装版数据自动保存在 `%LOCALAPPDATA%\LitManager\data`，升级或卸载不会丢失文献与笔记。
+- **绿色免安装便携版**：`LitManager-windows-x64.exe`
+  - 无需安装，放在任意可写文件夹中双击即可运行。
+  - 首次运行会自动在程序同级目录创建 `data/`（包含 `library.db` 与托管附件），**整体备份 `data/` 目录即可完成全部备份与迁移**。
 
 ### 方式二：从源码构建
 

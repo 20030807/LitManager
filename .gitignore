@@ -6,6 +6,7 @@
 
 # Build artifacts & dependencies
 /app-native/target/
+/dist-installer/
 /node_modules/
 /LitManager.exe
 
