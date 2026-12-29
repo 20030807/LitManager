@@ -1,0 +1,17 @@
+# Personal literature library & local database
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Build artifacts & dependencies
+/app-native/target/
+/node_modules/
+/LitManager.exe
+
+# Logs & OS/IDE files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

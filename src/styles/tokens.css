@@ -1,0 +1,221 @@
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  --radius-island: 24px;
+  --radius-card: 18px;
+  --radius-control: 12px;
+  --radius-pill: 999px;
+
+  --accent: #0a84ff;
+  --accent-hover: #0070e0;
+  --accent-soft: rgba(10, 132, 255, 0.14);
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.15);
+  --warning: #ff9500;
+  --danger: #ff3b30;
+  --danger-soft: rgba(255, 59, 48, 0.14);
+}
+
+/* Theme: Apple 浅色原生 (Default Apple Notes / Finder Style) */
+body[data-theme="apple-light"] {
+  --accent: #3478f6;
+  --accent-hover: #2566e2;
+  --accent-soft: #e8edf7;
+  --success: #34c759;
+  --success-soft: rgba(52, 199, 89, 0.14);
+  --bg-base: #f5f5f7;
+  --orb-1: rgba(214, 228, 252, 0.45);
+  --orb-2: rgba(232, 237, 247, 0.50);
+  --orb-3: rgba(245, 245, 247, 0.60);
+  --orb-4: rgba(255, 255, 255, 0.50);
+
+  --glass-bg: rgba(245, 245, 247, 0.90);
+  --glass-bg-strong: rgba(255, 255, 255, 0.96);
+  --glass-bg-panel: #ffffff;
+  --glass-bg-hover: #f7f9fc;
+  --glass-bg-active: #e8edf7;
+  --glass-border: #e4e8f0;
+  --glass-border-subtle: #e6e9f0;
+  --glass-rim-top: rgba(255, 255, 255, 0.95);
+  --glass-rim-bot: rgba(15, 23, 42, 0.04);
+  --glass-shadow: 0 4px 18px rgba(30, 56, 110, 0.06), 0 1px 3px rgba(30, 56, 110, 0.04);
+  --glass-shadow-float: 0 14px 36px rgba(30, 56, 110, 0.12), 0 2px 8px rgba(30, 56, 110, 0.05);
+
+  --text-primary: #1d1d1f;
+  --text-secondary: #686c76;
+  --text-tertiary: #8e929c;
+  --text-on-accent: #ffffff;
+  --row-divider: #e9ecf2;
+  --row-selected: #e8edf7;
+  --input-bg: #f5f5f7;
+  --input-bg-focus: #ffffff;
+  --seg-track: #f1f3f7;
+  --seg-thumb: #ffffff;
+}
+
+/* Theme 0: 暮紫暖橙 (Neon Sunset Smoked Liquid Glass - High Contrast) */
+body[data-theme="neon-sunset"] {
+  --accent: #eb7644;
+  --accent-hover: #fa8e5c;
+  --accent-soft: rgba(245, 130, 78, 0.24);
+  --success: #4ade80;
+  --success-soft: rgba(34, 197, 94, 0.22);
+  --bg-base: #181130;
+  --orb-1: rgba(238, 118, 68, 0.56);
+  --orb-2: rgba(92, 54, 152, 0.48);
+  --orb-3: rgba(232, 112, 66, 0.50);
+  --orb-4: rgba(168, 74, 108, 0.34);
+
+  --glass-bg: rgba(26, 20, 48, 0.72);
+  --glass-bg-strong: rgba(38, 29, 68, 0.92);
+  --glass-bg-panel: rgba(28, 22, 52, 0.76);
+  --glass-bg-hover: rgba(62, 48, 100, 0.82);
+  --glass-bg-active: rgba(74, 56, 116, 0.90);
+  --glass-border: rgba(255, 255, 255, 0.24);
+  --glass-border-subtle: rgba(255, 255, 255, 0.16);
+  --glass-rim-top: rgba(255, 255, 255, 0.42);
+  --glass-rim-bot: rgba(255, 255, 255, 0.08);
+  --glass-shadow: 0 18px 44px rgba(8, 4, 24, 0.48), 0 4px 12px rgba(8, 4, 24, 0.28);
+  --glass-shadow-float: 0 26px 64px rgba(6, 3, 20, 0.64), 0 8px 20px rgba(6, 3, 20, 0.38);
+
+  --text-primary: #ffffff;
+  --text-secondary: rgba(236, 228, 252, 0.86);
+  --text-tertiary: rgba(204, 192, 232, 0.70);
+  --text-on-accent: #ffffff;
+  --row-divider: rgba(255, 255, 255, 0.10);
+  --row-selected: rgba(245, 130, 78, 0.20);
+  --input-bg: rgba(18, 13, 36, 0.78);
+  --input-bg-focus: rgba(24, 18, 48, 0.92);
+  --seg-track: rgba(18, 13, 36, 0.74);
+  --seg-thumb: rgba(255, 255, 255, 0.24);
+}
+
+/* Theme 1: 晴空冰蓝 (Default Apple Liquid Glass Light) */
+body[data-theme="ice-sky"] {
+  --bg-base: #eef4fc;
+  --orb-1: rgba(96, 165, 250, 0.44);
+  --orb-2: rgba(167, 139, 250, 0.36);
+  --orb-3: rgba(56, 189, 248, 0.30);
+  --orb-4: rgba(244, 114, 182, 0.16);
+
+  --glass-bg: rgba(255, 255, 255, 0.56);
+  --glass-bg-strong: rgba(255, 255, 255, 0.72);
+  --glass-bg-panel: rgba(255, 255, 255, 0.78);
+  --glass-bg-hover: rgba(255, 255, 255, 0.84);
+  --glass-bg-active: rgba(255, 255, 255, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-border-subtle: rgba(15, 23, 42, 0.08);
+  --glass-rim-top: rgba(255, 255, 255, 0.95);
+  --glass-rim-bot: rgba(255, 255, 255, 0.25);
+  --glass-shadow: 0 12px 36px rgba(31, 61, 118, 0.09), 0 2px 6px rgba(31, 61, 118, 0.04);
+  --glass-shadow-float: 0 20px 48px rgba(31, 61, 118, 0.16), 0 4px 12px rgba(31, 61, 118, 0.06);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #64748b;
+  --text-on-accent: #ffffff;
+  --row-divider: rgba(15, 23, 42, 0.055);
+  --row-selected: rgba(10, 132, 255, 0.11);
+  --input-bg: rgba(255, 255, 255, 0.62);
+  --input-bg-focus: rgba(255, 255, 255, 0.92);
+  --seg-track: rgba(15, 23, 42, 0.06);
+  --seg-thumb: rgba(255, 255, 255, 0.92);
+}
+
+/* Theme 2: 暖霜晨雾 (Eye-comfort Warm Light) */
+body[data-theme="warm-mist"] {
+  --bg-base: #f8f4ee;
+  --orb-1: rgba(251, 191, 132, 0.40);
+  --orb-2: rgba(244, 166, 200, 0.30);
+  --orb-3: rgba(253, 224, 155, 0.34);
+  --orb-4: rgba(147, 197, 253, 0.20);
+
+  --glass-bg: rgba(255, 252, 248, 0.58);
+  --glass-bg-strong: rgba(255, 252, 248, 0.74);
+  --glass-bg-panel: rgba(255, 253, 249, 0.80);
+  --glass-bg-hover: rgba(255, 254, 251, 0.88);
+  --glass-bg-active: rgba(255, 255, 255, 0.95);
+  --glass-border: rgba(255, 255, 255, 0.82);
+  --glass-border-subtle: rgba(68, 48, 28, 0.08);
+  --glass-rim-top: rgba(255, 255, 255, 0.96);
+  --glass-rim-bot: rgba(255, 244, 228, 0.35);
+  --glass-shadow: 0 12px 34px rgba(108, 72, 34, 0.08), 0 2px 6px rgba(108, 72, 34, 0.04);
+  --glass-shadow-float: 0 20px 48px rgba(108, 72, 34, 0.14), 0 4px 12px rgba(108, 72, 34, 0.05);
+
+  --text-primary: #271c12;
+  --text-secondary: #5c4b3b;
+  --text-tertiary: #806d5b;
+  --text-on-accent: #ffffff;
+  --row-divider: rgba(68, 48, 28, 0.06);
+  --row-selected: rgba(10, 132, 255, 0.10);
+  --input-bg: rgba(255, 255, 255, 0.62);
+  --input-bg-focus: rgba(255, 255, 255, 0.94);
+  --seg-track: rgba(68, 48, 28, 0.06);
+  --seg-thumb: rgba(255, 255, 255, 0.94);
+}
+
+/* Theme 3: 极光深夜 (Dark Liquid Glass) */
+body[data-theme="aurora-night"] {
+  --accent: #3898ff;
+  --accent-hover: #5aaaff;
+  --accent-soft: rgba(56, 152, 255, 0.22);
+  --bg-base: #070d1b;
+  --orb-1: rgba(37, 99, 235, 0.38);
+  --orb-2: rgba(124, 58, 237, 0.34);
+  --orb-3: rgba(6, 182, 212, 0.26);
+  --orb-4: rgba(236, 72, 153, 0.18);
+
+  --glass-bg: rgba(20, 29, 49, 0.56);
+  --glass-bg-strong: rgba(22, 32, 54, 0.72);
+  --glass-bg-panel: rgba(18, 27, 46, 0.78);
+  --glass-bg-hover: rgba(36, 51, 82, 0.70);
+  --glass-bg-active: rgba(45, 63, 100, 0.85);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-border-subtle: rgba(255, 255, 255, 0.09);
+  --glass-rim-top: rgba(255, 255, 255, 0.26);
+  --glass-rim-bot: rgba(255, 255, 255, 0.04);
+  --glass-shadow: 0 14px 40px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --glass-shadow-float: 0 24px 60px rgba(0, 0, 0, 0.52), 0 6px 18px rgba(0, 0, 0, 0.32);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #b6c3d6;
+  --text-tertiary: #7e90aa;
+  --text-on-accent: #ffffff;
+  --row-divider: rgba(255, 255, 255, 0.065);
+  --row-selected: rgba(56, 152, 255, 0.20);
+  --input-bg: rgba(15, 23, 42, 0.55);
+  --input-bg-focus: rgba(15, 23, 42, 0.85);
+  --seg-track: rgba(255, 255, 255, 0.08);
+  --seg-thumb: rgba(255, 255, 255, 0.18);
+}
+
+/* Theme 4: 极简纯净 (Minimal Focus) */
+body[data-theme="pure-focus"] {
+  --bg-base: #f2f4f7;
+  --orb-1: rgba(203, 213, 225, 0.28);
+  --orb-2: rgba(191, 219, 254, 0.22);
+  --orb-3: rgba(226, 232, 240, 0.30);
+  --orb-4: rgba(241, 245, 249, 0.20);
+
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-strong: rgba(255, 255, 255, 0.88);
+  --glass-bg-panel: rgba(255, 255, 255, 0.94);
+  --glass-bg-hover: rgba(248, 250, 252, 0.96);
+  --glass-bg-active: #ffffff;
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-border-subtle: rgba(15, 23, 42, 0.075);
+  --glass-rim-top: rgba(255, 255, 255, 1);
+  --glass-rim-bot: rgba(15, 23, 42, 0.04);
+  --glass-shadow: 0 8px 24px rgba(15, 23, 42, 0.055), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --glass-shadow-float: 0 18px 44px rgba(15, 23, 42, 0.12), 0 3px 10px rgba(15, 23, 42, 0.05);
+
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-tertiary: #6b7280;
+  --text-on-accent: #ffffff;
+  --row-divider: rgba(15, 23, 42, 0.055);
+  --row-selected: rgba(10, 132, 255, 0.09);
+  --input-bg: rgba(241, 245, 249, 0.75);
+  --input-bg-focus: #ffffff;
+  --seg-track: rgba(15, 23, 42, 0.055);
+  --seg-thumb: #ffffff;
+}

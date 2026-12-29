@@ -1,0 +1,42 @@
+[package]
+name = "lit-manager"
+version = "2.0.0"
+description = "Pure Rust Native Windows Literature Reading Manager"
+authors = ["zelthar"]
+edition = "2021"
+
+[build-dependencies]
+winres = "0.1"
+
+[dependencies]
+# 100% Pure Rust Native GUI (Zero WebView2 / Zero Edge / GPU OpenGL)
+eframe = { version = "0.31", default-features = false, features = ["glow"] }
+egui = { version = "0.31", default-features = false }
+rfd = "0.18"
+raw-window-handle = "0.6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Embedded LAN HTTP/SSE server (for Android phone PWA sync) + SQLite + PDF metadata
+axum = { version = "0.7", features = ["multipart"] }
+tokio = { version = "1", features = ["rt", "net", "sync", "time", "io-util", "fs"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower-http = { version = "0.5", features = ["cors"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+lopdf = "0.34"
+qrcode = "0.14"
+local-ip-address = "0.6"
+rust-embed = "8"
+mime_guess = "2"
+open = "5"
+urlencoding = "2"
+futures-util = "0.3"
+
+[profile.release]
+strip = false
+opt-level = 3
+lto = false
+codegen-units = 16
