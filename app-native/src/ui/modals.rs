@@ -135,12 +135,12 @@ pub fn show_lan_modal(
     pin_draft: &mut String,
 ) -> ModalResult {
     let mut res = ModalResult::none();
+    let extra_iface = if lan_info.interfaces.len() > 1 { 34.0 } else { 0.0 };
+    let extra_pin = if settings.lan_pin_enabled { 44.0 } else { 0.0 };
     let card_h = if !settings.lan_enabled {
-        186.0
-    } else if settings.lan_pin_enabled {
-        604.0
+        164.0
     } else {
-        548.0
+        532.0 + extra_iface + extra_pin
     };
 
     let closed = with_modal_shell(
@@ -152,6 +152,7 @@ pub fn show_lan_modal(
         open_time,
         Vec2::new(432.0, card_h),
         |ui, close_flag| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             centered_row(ui, 38.0, |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let (ir, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
