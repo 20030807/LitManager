@@ -13,6 +13,7 @@ use egui::{
 pub struct SidebarAction {
     pub select_view: Option<String>,
     pub select_category: Option<Option<String>>,
+    pub select_tag: Option<Option<String>>,
     pub create_category: Option<(String, String)>,
     pub rename_category: Option<(String, String)>,
     pub delete_category: Option<String>,
@@ -25,6 +26,7 @@ impl SidebarAction {
         Self {
             select_view: None,
             select_category: None,
+            select_tag: None,
             create_category: None,
             rename_category: None,
             delete_category: None,
@@ -47,8 +49,10 @@ pub fn show_sidebar(
     p: &GlassPalette,
     stats: &Stats,
     categories: &[Category],
+    all_tags: &[(String, i64)],
     view: &str,
     selected_cat: Option<&str>,
+    selected_tag: Option<&str>,
     adding_cat: &mut bool,
     new_cat_name: &mut String,
     new_cat_color: &mut String,
@@ -137,9 +141,10 @@ pub fn show_sidebar(
                         ("starred", "星标收藏", stats.starred, AppleIcon::Star, None),
                     ];
                     for (id, label, count, icon, special_col) in navs {
-                        let active = view == id && selected_cat.is_none();
+                        let active = view == id && selected_cat.is_none() && selected_tag.is_none();
                         if nav_row(ui, p, Some(icon), None, special_col, label, count, active).clicked() {
                             action.select_category = Some(None);
+                            action.select_tag = Some(None);
                             action.select_view = Some(id.to_string());
                         }
                     }
@@ -247,6 +252,52 @@ pub fn show_sidebar(
                                 }
                             });
                         }
+                    }
+
+                    if !all_tags.is_empty() {
+                        ui.add_space(12.0);
+                        ui.label(egui::RichText::new("标签").size(11.2).strong().color(p.text_secondary));
+                        ui.add_space(5.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                            for (tag, cnt) in all_tags {
+                                let active = selected_tag
+                                    .map(|s| s.eq_ignore_ascii_case(tag))
+                                    .unwrap_or(false);
+                                let (fg, bg) = crate::ui::theme::pastel_tag_colors(tag, p.is_dark);
+                                let txt = format!("{} {}", tag, cnt);
+                                let font = FontId::proportional(11.0);
+                                let galley = ui.painter().layout_no_wrap(txt.clone(), font.clone(), fg);
+                                let (tr, resp) = ui.allocate_exact_size(
+                                    Vec2::new(galley.size().x + 12.0, 20.0),
+                                    Sense::click(),
+                                );
+                                let cr = CornerRadius::same(10);
+                                ui.painter().rect_filled(tr, cr, bg);
+                                if active || resp.hovered() {
+                                    ui.painter().rect_stroke(
+                                        tr,
+                                        cr,
+                                        Stroke::new(
+                                            if active { 1.5_f32 } else { 1.0_f32 },
+                                            if active { p.accent } else { with_alpha(fg, 120) },
+                                        ),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                                ui.painter().text(tr.center(), Align2::CENTER_CENTER, txt, font, fg);
+                                if resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if resp.clicked() {
+                                    action.select_tag = Some(if active {
+                                        None
+                                    } else {
+                                        Some(tag.clone())
+                                    });
+                                }
+                            }
+                        });
                     }
                 });
         });

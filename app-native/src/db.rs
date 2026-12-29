@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::{DateTime, Datelike, Duration, Local, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -96,6 +96,34 @@ pub struct PaperQuery {
     pub category_id: Option<String>,
     pub q: Option<String>,
     pub sort: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub date_filter: Option<String>,
+}
+
+pub fn parse_tags(raw: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in raw.split([',', '，']) {
+        let t = part.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+pub fn join_tags(tags: &[String]) -> String {
+    tags.join(", ")
+}
+
+fn paper_local_date(iso: &str) -> Option<chrono::NaiveDate> {
+    DateTime::parse_from_rfc3339(iso)
+        .ok()
+        .map(|dt| dt.with_timezone(&Local).date_naive())
 }
 
 #[derive(Debug, Clone)]
@@ -566,6 +594,17 @@ pub fn list_papers(conn: &Connection, query: &PaperQuery) -> SqlResult<Vec<Paper
         .as_deref()
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty());
+    let tag_filter = query
+        .tag
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let date_filter = query
+        .date_filter
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "all");
+    let today = Local::now().date_naive();
 
     let mut papers = Vec::new();
     for row in rows {
@@ -583,6 +622,40 @@ pub fn list_papers(conn: &Connection, query: &PaperQuery) -> SqlResult<Vec<Paper
 
         if let Some(cid) = cat_filter {
             if p.category_id.as_deref() != Some(cid) {
+                continue;
+            }
+        }
+
+        if let Some(tf) = tag_filter {
+            if !parse_tags(&p.tags).iter().any(|t| t.eq_ignore_ascii_case(tf)) {
+                continue;
+            }
+        }
+
+        if let Some(df) = date_filter {
+            let matches_date = match df {
+                "today" => paper_local_date(&p.created_at) == Some(today),
+                "7d" => paper_local_date(&p.created_at)
+                    .map(|d| d >= today - Duration::days(6))
+                    .unwrap_or(false),
+                "30d" => paper_local_date(&p.created_at)
+                    .map(|d| d >= today - Duration::days(29))
+                    .unwrap_or(false),
+                "this_month" => paper_local_date(&p.created_at)
+                    .map(|d| d.year() == today.year() && d.month() == today.month())
+                    .unwrap_or(false),
+                "this_year" => paper_local_date(&p.created_at)
+                    .map(|d| d.year() == today.year())
+                    .unwrap_or(false),
+                "year:unknown" => p.year.is_none(),
+                s if s.starts_with("year:") => s
+                    .strip_prefix("year:")
+                    .and_then(|ys| ys.parse::<i32>().ok())
+                    .map(|yr| p.year == Some(yr))
+                    .unwrap_or(true),
+                _ => true,
+            };
+            if !matches_date {
                 continue;
             }
         }
@@ -871,4 +944,29 @@ pub fn delete_attachment(conn: &Connection, id: &str) -> SqlResult<Option<Attach
         )?;
     }
     Ok(existing)
+}
+
+pub fn list_all_tags(conn: &Connection) -> SqlResult<Vec<(String, i64)>> {
+    let mut stmt = conn.prepare("SELECT tags FROM papers WHERE tags != ''")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut counts: HashMap<String, (String, i64)> = HashMap::new();
+    for row in rows {
+        let raw = row?;
+        for tag in parse_tags(&raw) {
+            let key = tag.to_lowercase();
+            let entry = counts.entry(key).or_insert((tag, 0));
+            entry.1 += 1;
+        }
+    }
+    let mut out: Vec<(String, i64)> = counts.into_values().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    Ok(out)
+}
+
+pub fn list_all_years(conn: &Connection) -> SqlResult<Vec<i32>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT year FROM papers WHERE year IS NOT NULL ORDER BY year DESC",
+    )?;
+    let rows = stmt.query_map([], |r| r.get::<_, i32>(0))?;
+    rows.collect()
 }

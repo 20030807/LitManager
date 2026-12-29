@@ -16,6 +16,7 @@ pub struct PaperDraft {
     pub venue: String,
     pub tags: String,
     pub note: String,
+    pub new_tag_input: String,
 }
 
 impl PaperDraft {
@@ -27,6 +28,7 @@ impl PaperDraft {
         self.venue = p.venue.clone();
         self.tags = p.tags.clone();
         self.note = p.note.clone();
+        self.new_tag_input.clear();
     }
 }
 
@@ -41,6 +43,7 @@ pub struct DetailAction {
     pub change_att_kind: Option<(String, String)>,
     pub delete_attachment: Option<Attachment>,
     pub att_box_rect: Option<Rect>,
+    pub select_tag: Option<String>,
 }
 
 impl DetailAction {
@@ -56,6 +59,7 @@ impl DetailAction {
             change_att_kind: None,
             delete_attachment: None,
             att_box_rect: None,
+            select_tag: None,
         }
     }
 }
@@ -71,6 +75,7 @@ pub fn show_detail_panel(
     p: &GlassPalette,
     paper: Option<&Paper>,
     categories: &[Category],
+    all_tags: &[(String, i64)],
     draft: &mut PaperDraft,
     active_tab: &mut usize,
     att_drag_hover: bool,
@@ -237,6 +242,9 @@ pub fn show_detail_panel(
                     .wrap(),
                 );
                 ui.add_space(8.0);
+                let cur_tags = crate::db::parse_tags(&paper.tags);
+                let mut add_btn_rect = Rect::NOTHING;
+                let mut add_btn_clicked = false;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                     if let Some(cid) = paper.category_id.as_deref() {
@@ -245,13 +253,227 @@ pub fn show_detail_panel(
                             draw_badge(ui, &cat.name, fg, bg);
                         }
                     }
-                    for tag in paper.tags.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+                    for tag in &cur_tags {
                         let (fg, bg) = pastel_tag_colors(tag, p.is_dark);
-                        draw_badge(ui, tag, fg, bg);
+                        let (lbl_clicked, rm_clicked) =
+                            removable_tag_pill(ui, ("det_tag", &paper.id, tag), tag, fg, bg);
+                        if rm_clicked {
+                            let next_tags: Vec<String> = cur_tags
+                                .iter()
+                                .filter(|t| !t.eq_ignore_ascii_case(tag))
+                                .cloned()
+                                .collect();
+                            let next_str = crate::db::join_tags(&next_tags);
+                            draft.tags = next_str.clone();
+                            action.update_paper = Some((
+                                paper.id.clone(),
+                                UpdatePaper {
+                                    tags: Some(next_str),
+                                    ..Default::default()
+                                },
+                            ));
+                        } else if lbl_clicked {
+                            action.select_tag = Some(tag.clone());
+                        }
                     }
                     if paper.attachments.iter().any(|a| a.kind == "translation") {
                         let (_, _, fg, bg) = attachment_kind_meta("translation", p.is_dark);
                         draw_badge(ui, "含中文翻译", fg, bg);
+                    }
+                    let add_resp = add_tag_pill(ui, p);
+                    add_btn_rect = add_resp.rect;
+                    if add_resp.clicked() {
+                        add_btn_clicked = true;
+                    }
+                });
+
+                // Floating Apple Tag Popover for 1-click inline tagging
+                let pop_id = egui::Id::new("detail_tag_pop_paper");
+                let mut pop_paper = ctx.data(|d| d.get_temp::<String>(pop_id));
+                let mut opened_this_frame = false;
+                if add_btn_clicked {
+                    opened_this_frame = true;
+                    if pop_paper.as_deref() == Some(paper.id.as_str()) {
+                        pop_paper = None;
+                    } else {
+                        pop_paper = Some(paper.id.clone());
+                        draft.new_tag_input.clear();
+                    }
+                }
+                if pop_paper.as_deref() == Some(paper.id.as_str()) {
+                    let pop_w = 248.0_f32;
+                    let screen = ctx.screen_rect();
+                    let mut px = add_btn_rect.left();
+                    if px + pop_w > screen.right() - 10.0 {
+                        px = screen.right() - pop_w - 10.0;
+                    }
+                    if px < screen.left() + 10.0 {
+                        px = screen.left() + 10.0;
+                    }
+                    let py = (add_btn_rect.bottom() + 6.0).min(screen.bottom() - 180.0);
+                    let mut close_pop = false;
+
+                    let area_resp = egui::Area::new(egui::Id::new("detail_tag_popover_area"))
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(Pos2::new(px, py))
+                        .show(&ctx, |ui| {
+                            Frame::NONE
+                                .fill(p.glass_strong_bg)
+                                .corner_radius(CornerRadius::same(14))
+                                .stroke(Stroke::new(1.0_f32, p.glass_border))
+                                .shadow(egui::Shadow {
+                                    offset: [0, 8],
+                                    blur: 24,
+                                    spread: 0,
+                                    color: p.shadow_color,
+                                })
+                                .inner_margin(Margin::same(12))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(pop_w - 24.0);
+                                    ui.set_max_width(pop_w - 24.0);
+                                    ui.spacing_mut().item_spacing.y = 8.0;
+
+                                    let mut submit = false;
+                                    centered_row(ui, 26.0, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        let te_resp = ui.add(
+                                            egui::TextEdit::singleline(&mut draft.new_tag_input)
+                                                .id_salt("detail_tag_input")
+                                                .background_color(p.input_bg)
+                                                .text_color(p.text_primary)
+                                                .hint_text("输入标签按回车…")
+                                                .desired_width(pop_w - 24.0 - 54.0),
+                                        );
+                                        if opened_this_frame {
+                                            te_resp.request_focus();
+                                        }
+                                        if (te_resp.lost_focus() || te_resp.has_focus())
+                                            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+                                        {
+                                            submit = true;
+                                        }
+                                        let (btn_r, btn_resp) = ui.allocate_exact_size(
+                                            Vec2::new(46.0, 24.0),
+                                            Sense::click(),
+                                        );
+                                        ui.painter().rect_filled(
+                                            btn_r,
+                                            CornerRadius::same(8),
+                                            if btn_resp.hovered() {
+                                                p.accent_hover
+                                            } else {
+                                                p.accent
+                                            },
+                                        );
+                                        ui.painter().text(
+                                            btn_r.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            "添加",
+                                            egui::FontId::proportional(11.6),
+                                            Color32::WHITE,
+                                        );
+                                        if btn_resp.hovered() {
+                                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        }
+                                        if btn_resp.clicked() {
+                                            submit = true;
+                                        }
+                                    });
+
+                                    if submit {
+                                        let added = crate::db::parse_tags(&draft.new_tag_input);
+                                        if !added.is_empty() {
+                                            let mut merged = cur_tags.clone();
+                                            for t in added {
+                                                if !merged.iter().any(|x| x.eq_ignore_ascii_case(&t)) {
+                                                    merged.push(t);
+                                                }
+                                            }
+                                            let next_str = crate::db::join_tags(&merged);
+                                            draft.tags = next_str.clone();
+                                            draft.new_tag_input.clear();
+                                            action.update_paper = Some((
+                                                paper.id.clone(),
+                                                UpdatePaper {
+                                                    tags: Some(next_str),
+                                                    ..Default::default()
+                                                },
+                                            ));
+                                        }
+                                    }
+
+                                    if !all_tags.is_empty() {
+                                        ui.label(
+                                            egui::RichText::new("常用标签（点击切换）")
+                                                .size(11.0)
+                                                .color(p.text_tertiary),
+                                        );
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                            for (t, _cnt) in all_tags {
+                                                let has_it =
+                                                    cur_tags.iter().any(|x| x.eq_ignore_ascii_case(t));
+                                                let (fg, bg) = pastel_tag_colors(t, p.is_dark);
+                                                let resp = selectable_tag_pill(
+                                                    ui,
+                                                    ("pop_tag", t),
+                                                    t,
+                                                    fg,
+                                                    bg,
+                                                    has_it,
+                                                    p.accent,
+                                                );
+                                                if resp.clicked() {
+                                                    let mut next_tags = cur_tags.clone();
+                                                    if has_it {
+                                                        next_tags.retain(|x| !x.eq_ignore_ascii_case(t));
+                                                    } else {
+                                                        next_tags.push(t.clone());
+                                                    }
+                                                    let next_str = crate::db::join_tags(&next_tags);
+                                                    draft.tags = next_str.clone();
+                                                    action.update_paper = Some((
+                                                        paper.id.clone(),
+                                                        UpdatePaper {
+                                                            tags: Some(next_str),
+                                                            ..Default::default()
+                                                        },
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                    } else {
+                                        ui.label(
+                                            egui::RichText::new("输入标签并回车即可为文献打标")
+                                                .size(11.0)
+                                                .color(p.text_tertiary),
+                                        );
+                                    }
+                                });
+                        });
+
+                    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                    let clicked_outside = !opened_this_frame
+                        && ctx.input(|i| {
+                            (i.pointer.primary_clicked() || i.pointer.secondary_clicked())
+                                && i.pointer
+                                    .interact_pos()
+                                    .map(|pos| {
+                                        !area_resp.response.rect.contains(pos)
+                                            && !add_btn_rect.contains(pos)
+                                    })
+                                    .unwrap_or(false)
+                        });
+                    if close_pop || esc || clicked_outside {
+                        pop_paper = None;
+                    }
+                    let _ = &mut close_pop;
+                }
+                ctx.data_mut(|d| {
+                    if let Some(pid) = pop_paper {
+                        d.insert_temp(pop_id, pid);
+                    } else {
+                        d.remove::<String>(pop_id);
                     }
                 });
                 ui.add_space(12.0);
@@ -687,4 +909,126 @@ fn info_meta_row(ui: &mut Ui, p: &GlassPalette, icon: AppleIcon, text: &str) {
 fn field_label(ui: &mut Ui, p: &GlassPalette, text: &str) {
     ui.label(egui::RichText::new(text).size(11.5).strong().color(p.text_secondary));
     ui.add_space(2.0);
+}
+
+fn removable_tag_pill(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash,
+    text: &str,
+    fg: Color32,
+    bg: Color32,
+) -> (bool, bool) {
+    let font = egui::FontId::proportional(11.0);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), fg);
+    let w = galley.size().x + 26.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 20.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(10), bg);
+
+    let lbl_rect = Rect::from_min_max(rect.min, Pos2::new(rect.right() - 16.0, rect.max.y));
+    let rm_rect = Rect::from_min_max(Pos2::new(rect.right() - 16.0, rect.min.y), rect.max);
+    let base_id = ui.make_persistent_id(id_salt);
+    let lbl_resp = ui.interact(lbl_rect, base_id.with("lbl"), Sense::click());
+    let rm_resp = ui.interact(rm_rect, base_id.with("rm"), Sense::click());
+
+    ui.painter().text(
+        Pos2::new(rect.left() + 8.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        font,
+        fg,
+    );
+    let xc = Pos2::new(rect.right() - 9.0, rect.center().y);
+    if rm_resp.hovered() {
+        ui.painter().circle_filled(xc, 6.2, with_alpha(fg, 40));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    } else if lbl_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    paint_icon(ui.painter(), xc, 7.5, AppleIcon::Close, with_alpha(fg, if rm_resp.hovered() { 255 } else { 185 }));
+    (lbl_resp.on_hover_text("点击按此标签筛选").clicked(), rm_resp.on_hover_text("移除标签").clicked())
+}
+
+fn add_tag_pill(ui: &mut Ui, p: &GlassPalette) -> egui::Response {
+    let font = egui::FontId::proportional(11.0);
+    let text = "添加标签";
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), p.accent);
+    let w = galley.size().x + 25.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 20.0), Sense::click());
+    let cr = CornerRadius::same(10);
+    ui.painter().rect_filled(
+        rect,
+        cr,
+        if resp.hovered() {
+            with_alpha(p.accent, if p.is_dark { 62 } else { 36 })
+        } else {
+            p.accent_soft
+        },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        cr,
+        Stroke::new(1.0_f32, with_alpha(p.accent, if resp.hovered() { 150 } else { 90 })),
+        egui::StrokeKind::Inside,
+    );
+    paint_icon(ui.painter(), Pos2::new(rect.left() + 9.0, rect.center().y), 8.5, AppleIcon::Plus, p.accent);
+    ui.painter().text(
+        Pos2::new(rect.left() + 17.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        font,
+        p.accent,
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.on_hover_text("快捷添加或切换标签")
+}
+
+fn selectable_tag_pill(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash,
+    text: &str,
+    fg: Color32,
+    bg: Color32,
+    active: bool,
+    accent: Color32,
+) -> egui::Response {
+    let font = egui::FontId::proportional(11.2);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), fg);
+    let icon_pad = if active { 12.0 } else { 0.0 };
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(galley.size().x + 14.0 + icon_pad, 22.0), Sense::click());
+    let cr = CornerRadius::same(11);
+    let _ = ui.make_persistent_id(id_salt);
+    ui.painter().rect_filled(rect, cr, bg);
+    if active || resp.hovered() {
+        ui.painter().rect_stroke(
+            rect,
+            cr,
+            Stroke::new(if active { 1.4_f32 } else { 1.0_f32 }, if active { accent } else { with_alpha(fg, 120) }),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if active {
+        paint_icon(
+            ui.painter(),
+            Pos2::new(rect.left() + 10.0, rect.center().y),
+            9.5,
+            AppleIcon::Check,
+            fg,
+        );
+        ui.painter().text(
+            Pos2::new(rect.left() + 18.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            font,
+            fg,
+        );
+    } else {
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, font, fg);
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }

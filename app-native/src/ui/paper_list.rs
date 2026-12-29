@@ -24,7 +24,9 @@ pub struct ListAction {
     pub delete_paper: Option<Paper>,
     pub batch_set_read: Option<(Vec<String>, bool)>,
     pub batch_set_category: Option<(Vec<String>, Option<String>)>,
+    pub batch_add_tag: Option<(Vec<String>, String)>,
     pub batch_delete: Option<Vec<Paper>>,
+    pub select_tag: Option<Option<String>>,
 }
 
 impl ListAction {
@@ -41,7 +43,9 @@ impl ListAction {
             delete_paper: None,
             batch_set_read: None,
             batch_set_category: None,
+            batch_add_tag: None,
             batch_delete: None,
+            select_tag: None,
         }
     }
 }
@@ -56,7 +60,11 @@ pub fn show_paper_list_column(
     p: &GlassPalette,
     papers: &[Paper],
     categories: &[Category],
+    all_tags: &[(String, i64)],
+    available_years: &[i32],
     view: &str,
+    date_filter: &mut String,
+    selected_tag: Option<&str>,
     sort: &mut String,
     selected_paper_id: Option<&str>,
     multi_select_mode: &mut bool,
@@ -99,6 +107,122 @@ pub fn show_paper_list_column(
                     if filter_pill(ui, label, active, p).clicked() {
                         action.change_view = Some(id.to_string());
                     }
+                }
+
+                // Date / Year filter pill + floating Apple menu
+                let df_active = date_filter.as_str() != "all";
+                let df_label = match date_filter.as_str() {
+                    "today" => "今天".to_string(),
+                    "7d" => "近7天".to_string(),
+                    "30d" => "近30天".to_string(),
+                    "this_month" => "本月".to_string(),
+                    "this_year" => "今年".to_string(),
+                    "year:unknown" => "未知年份".to_string(),
+                    s if s.starts_with("year:") => format!("{}年", s.trim_start_matches("year:")),
+                    _ => "日期".to_string(),
+                };
+                let df_resp = date_filter_pill(ui, &df_label, df_active, p);
+                {
+                    let ctx = ui.ctx().clone();
+                    let df_menu_id = egui::Id::new("date_filter_menu_open");
+                    let mut df_open =
+                        ctx.data(|d| d.get_temp::<bool>(df_menu_id).unwrap_or(false));
+                    let mut opened_df_this_frame = false;
+                    if df_resp.clicked() {
+                        opened_df_this_frame = true;
+                        df_open = !df_open;
+                    }
+                    if df_open {
+                        let menu_w = 174.0_f32;
+                        let screen = ctx.screen_rect();
+                        let mut mx = df_resp.rect.left();
+                        if mx + menu_w > screen.right() - 8.0 {
+                            mx = screen.right() - menu_w - 8.0;
+                        }
+                        if mx < screen.left() + 8.0 {
+                            mx = screen.left() + 8.0;
+                        }
+                        let my = df_resp.rect.bottom() + 6.0;
+                        let mut close_df = false;
+
+                        let area_resp = egui::Area::new(egui::Id::new("date_filter_menu_area"))
+                            .order(egui::Order::Foreground)
+                            .fixed_pos(Pos2::new(mx, my))
+                            .show(&ctx, |ui| {
+                                Frame::NONE
+                                    .fill(p.glass_strong_bg)
+                                    .corner_radius(CornerRadius::same(12))
+                                    .stroke(Stroke::new(1.0_f32, p.glass_border))
+                                    .shadow(Shadow {
+                                        offset: [0, 8],
+                                        blur: 22,
+                                        spread: 0,
+                                        color: p.shadow_color,
+                                    })
+                                    .inner_margin(Margin::same(6))
+                                    .show(ui, |ui| {
+                                        ui.set_min_width(menu_w - 12.0);
+                                        ui.set_max_width(menu_w - 12.0);
+                                        ui.spacing_mut().item_spacing.y = 0.0;
+
+                                        section_hdr(ui, p, "导入时间");
+                                        for (val, lbl) in [
+                                            ("all", "全部日期"),
+                                            ("today", "今天导入"),
+                                            ("7d", "最近 7 天"),
+                                            ("30d", "最近 30 天"),
+                                            ("this_month", "本月导入"),
+                                            ("this_year", "今年导入"),
+                                        ] {
+                                            let sel = date_filter.as_str() == val;
+                                            if check_menu_row(ui, p, lbl, sel).clicked() {
+                                                *date_filter = val.to_string();
+                                                close_df = true;
+                                            }
+                                        }
+
+                                        menu_sep(ui, p);
+                                        section_hdr(ui, p, "发表年份");
+                                        for yr in available_years {
+                                            let val = format!("year:{}", yr);
+                                            let lbl = format!("{} 年", yr);
+                                            let sel = date_filter.as_str() == val.as_str();
+                                            if check_menu_row(ui, p, &lbl, sel).clicked() {
+                                                *date_filter = val;
+                                                close_df = true;
+                                            }
+                                        }
+                                        let unk_sel = date_filter.as_str() == "year:unknown";
+                                        if check_menu_row(ui, p, "未知年份", unk_sel).clicked() {
+                                            *date_filter = "year:unknown".to_string();
+                                            close_df = true;
+                                        }
+                                    });
+                            });
+
+                        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                        let clicked_outside = !opened_df_this_frame
+                            && ctx.input(|i| {
+                                (i.pointer.primary_clicked() || i.pointer.secondary_clicked())
+                                    && i.pointer
+                                        .interact_pos()
+                                        .map(|pos| {
+                                            !area_resp.response.rect.contains(pos)
+                                                && !df_resp.rect.contains(pos)
+                                        })
+                                        .unwrap_or(false)
+                            });
+                        if close_df || esc || clicked_outside {
+                            df_open = false;
+                        }
+                    }
+                    ctx.data_mut(|d| {
+                        if df_open {
+                            d.insert_temp(df_menu_id, true);
+                        } else {
+                            d.remove::<bool>(df_menu_id);
+                        }
+                    });
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -326,6 +450,182 @@ pub fn show_paper_list_column(
                                     }
                                 });
 
+                                // Batch tag popover button
+                                let btag_btn_resp = batch_pill_btn(
+                                    ui,
+                                    "batch_tag",
+                                    "标签",
+                                    Some(AppleIcon::ChevronDown),
+                                    true,
+                                    p,
+                                    has_sel,
+                                    None,
+                                );
+                                let btag_menu_id = egui::Id::new("batch_tag_menu_open");
+                                let btag_input_id = egui::Id::new("batch_tag_input_buf");
+                                let mut btag_open =
+                                    ctx.data(|d| d.get_temp::<bool>(btag_menu_id).unwrap_or(false));
+                                let mut btag_opened_now = false;
+                                if btag_btn_resp.clicked() && has_sel {
+                                    btag_opened_now = true;
+                                    btag_open = !btag_open;
+                                }
+                                if !has_sel {
+                                    btag_open = false;
+                                }
+                                if btag_open {
+                                    let menu_w = 224.0_f32;
+                                    let screen = ctx.screen_rect();
+                                    let mut mx = btag_btn_resp.rect.right() - menu_w;
+                                    if mx < screen.left() + 8.0 {
+                                        mx = screen.left() + 8.0;
+                                    }
+                                    if mx + menu_w > screen.right() - 8.0 {
+                                        mx = screen.right() - menu_w - 8.0;
+                                    }
+                                    let my = btag_btn_resp.rect.bottom() + 6.0;
+                                    let mut buf = ctx
+                                        .data(|d| d.get_temp::<String>(btag_input_id))
+                                        .unwrap_or_default();
+                                    let mut close_btag = false;
+
+                                    let area_resp = egui::Area::new(egui::Id::new("batch_tag_menu_area"))
+                                        .order(egui::Order::Foreground)
+                                        .fixed_pos(Pos2::new(mx, my))
+                                        .show(&ctx, |ui| {
+                                            Frame::NONE
+                                                .fill(p.glass_strong_bg)
+                                                .corner_radius(CornerRadius::same(12))
+                                                .stroke(Stroke::new(1.0_f32, p.glass_border))
+                                                .shadow(Shadow {
+                                                    offset: [0, 8],
+                                                    blur: 22,
+                                                    spread: 0,
+                                                    color: p.shadow_color,
+                                                })
+                                                .inner_margin(Margin::same(10))
+                                                .show(ui, |ui| {
+                                                    ui.set_min_width(menu_w - 20.0);
+                                                    ui.set_max_width(menu_w - 20.0);
+                                                    ui.spacing_mut().item_spacing.y = 8.0;
+                                                    let mut submit = false;
+                                                    centered_row(ui, 26.0, |ui| {
+                                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                                        let te = ui.add(
+                                                            egui::TextEdit::singleline(&mut buf)
+                                                                .id_salt("batch_tag_te")
+                                                                .background_color(p.input_bg)
+                                                                .text_color(p.text_primary)
+                                                                .hint_text("输入标签按回车…")
+                                                                .desired_width(menu_w - 20.0 - 54.0),
+                                                        );
+                                                        if btag_opened_now {
+                                                            te.request_focus();
+                                                        }
+                                                        if (te.lost_focus() || te.has_focus())
+                                                            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+                                                        {
+                                                            submit = true;
+                                                        }
+                                                        let (br, bresp) = ui.allocate_exact_size(
+                                                            Vec2::new(46.0, 24.0),
+                                                            Sense::click(),
+                                                        );
+                                                        ui.painter().rect_filled(
+                                                            br,
+                                                            CornerRadius::same(8),
+                                                            if bresp.hovered() {
+                                                                p.accent_hover
+                                                            } else {
+                                                                p.accent
+                                                            },
+                                                        );
+                                                        ui.painter().text(
+                                                            br.center(),
+                                                            Align2::CENTER_CENTER,
+                                                            "添加",
+                                                            FontId::proportional(11.4),
+                                                            Color32::WHITE,
+                                                        );
+                                                        if bresp.hovered() {
+                                                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                                        }
+                                                        if bresp.clicked() {
+                                                            submit = true;
+                                                        }
+                                                    });
+                                                    if submit && !buf.trim().is_empty() {
+                                                        action.batch_add_tag = Some((
+                                                            sel_ids_vec.clone(),
+                                                            buf.trim().to_string(),
+                                                        ));
+                                                        buf.clear();
+                                                        close_btag = true;
+                                                    }
+                                                    if !all_tags.is_empty() {
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                                                            for (t, _c) in all_tags {
+                                                                let (fg, bg) = pastel_tag_colors(t, p.is_dark);
+                                                                let font = FontId::proportional(11.0);
+                                                                let g = ui.painter().layout_no_wrap(t.clone(), font.clone(), fg);
+                                                                let (tr, tresp) = ui.allocate_exact_size(
+                                                                    Vec2::new(g.size().x + 12.0, 20.0),
+                                                                    Sense::click(),
+                                                                );
+                                                                ui.painter().rect_filled(tr, CornerRadius::same(10), bg);
+                                                                if tresp.hovered() {
+                                                                    ui.painter().rect_stroke(
+                                                                        tr,
+                                                                        CornerRadius::same(10),
+                                                                        Stroke::new(1.0_f32, with_alpha(fg, 120)),
+                                                                        StrokeKind::Inside,
+                                                                    );
+                                                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                                                }
+                                                                ui.painter().text(tr.center(), Align2::CENTER_CENTER, t, font, fg);
+                                                                if tresp.clicked() {
+                                                                    action.batch_add_tag = Some((sel_ids_vec.clone(), t.clone()));
+                                                                    close_btag = true;
+                                                                }
+                                                            }
+                                                        });
+                                                    }
+                                                });
+                                        });
+
+                                    ctx.data_mut(|d| {
+                                        if close_btag {
+                                            d.remove::<String>(btag_input_id);
+                                        } else {
+                                            d.insert_temp(btag_input_id, buf);
+                                        }
+                                    });
+                                    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                                    let clicked_outside = !btag_opened_now
+                                        && ctx.input(|i| {
+                                            (i.pointer.primary_clicked()
+                                                || i.pointer.secondary_clicked())
+                                                && i.pointer
+                                                    .interact_pos()
+                                                    .map(|pos| {
+                                                        !area_resp.response.rect.contains(pos)
+                                                            && !btag_btn_resp.rect.contains(pos)
+                                                    })
+                                                    .unwrap_or(false)
+                                        });
+                                    if close_btag || esc || clicked_outside {
+                                        btag_open = false;
+                                    }
+                                }
+                                ctx.data_mut(|d| {
+                                    if btag_open {
+                                        d.insert_temp(btag_menu_id, true);
+                                    } else {
+                                        d.remove::<bool>(btag_menu_id);
+                                    }
+                                });
+
                                 if batch_pill_btn(
                                     ui,
                                     "batch_unread",
@@ -358,6 +658,33 @@ pub fn show_paper_list_column(
                             });
                         });
                     });
+            }
+
+            if let Some(tag_name) = selected_tag {
+                ui.add_space(4.0);
+                centered_row(ui, 24.0, |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.label(egui::RichText::new("标签筛选:").size(11.6).color(p.text_secondary));
+                    let (fg, bg) = pastel_tag_colors(tag_name, p.is_dark);
+                    let font = FontId::proportional(11.2);
+                    let txt = format!("# {}  ×", tag_name);
+                    let g = ui.painter().layout_no_wrap(txt.clone(), font.clone(), fg);
+                    let (cr_rect, cresp) = ui.allocate_exact_size(Vec2::new(g.size().x + 16.0, 21.0), Sense::click());
+                    ui.painter().rect_filled(cr_rect, CornerRadius::same(11), bg);
+                    ui.painter().rect_stroke(
+                        cr_rect,
+                        CornerRadius::same(11),
+                        Stroke::new(1.0_f32, with_alpha(fg, if cresp.hovered() { 150 } else { 70 })),
+                        StrokeKind::Inside,
+                    );
+                    ui.painter().text(cr_rect.center(), Align2::CENTER_CENTER, txt, font, fg);
+                    if cresp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if cresp.on_hover_text("清除标签筛选").clicked() {
+                        action.select_tag = Some(None);
+                    }
+                });
             }
 
             ui.add_space(6.0);
@@ -529,9 +856,9 @@ pub fn show_paper_list_column(
                                         draw_badge(ui, &cat.name, fg, bg);
                                     }
                                 }
-                                for tag in paper.tags.split(',').map(str::trim).filter(|t| !t.is_empty()).take(2) {
-                                    let (fg, bg) = pastel_tag_colors(tag, p.is_dark);
-                                    draw_badge(ui, tag, fg, bg);
+                                for tag in crate::db::parse_tags(&paper.tags).into_iter().take(2) {
+                                    let (fg, bg) = pastel_tag_colors(&tag, p.is_dark);
+                                    draw_badge(ui, &tag, fg, bg);
                                 }
                                 if paper.attachments.iter().any(|a| a.kind == "translation") {
                                     let (_, _, fg, bg) = attachment_kind_meta("translation", p.is_dark);
@@ -957,6 +1284,83 @@ fn menu_item_row(
         FontId::proportional(12.2),
         fg,
     );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
+}
+
+fn date_filter_pill(ui: &mut Ui, label: &str, active: bool, p: &GlassPalette) -> egui::Response {
+    let font = FontId::proportional(12.2);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), p.text_primary);
+    let w = (galley.size().x + 42.0).max(66.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+    let (hov, prs) = animate_button(ui, &resp);
+    let dr = scale_rect_center(rect, 1.0 - prs * 0.03);
+    let cr = CornerRadius::same(14);
+    let painter = ui.painter();
+
+    let (bg, fg, bdr) = if active {
+        (
+            lerp_color(p.accent_soft, with_alpha(p.accent, if p.is_dark { 72 } else { 42 }), hov),
+            p.accent,
+            with_alpha(p.accent, 145),
+        )
+    } else {
+        (
+            lerp_color(p.soft_surface, p.hover_bg, hov),
+            lerp_color(p.text_secondary, p.text_primary, hov),
+            p.glass_border,
+        )
+    };
+    painter.rect_filled(dr, cr, bg);
+    painter.rect_stroke(dr, cr, Stroke::new(1.0_f32, bdr), StrokeKind::Inside);
+    paint_apple_hover_sheen(painter, dr, cr, hov, p.is_dark);
+    let _ = paint_click_fx(ui, painter, dr, cr, &resp, p.accent);
+
+    paint_icon(painter, Pos2::new(dr.left() + 13.0, dr.center().y), 11.5, AppleIcon::Calendar, fg);
+    painter.text(Pos2::new(dr.left() + 23.0, dr.center().y), Align2::LEFT_CENTER, label, font, fg);
+    paint_icon(painter, Pos2::new(dr.right() - 12.0, dr.center().y), 10.5, AppleIcon::ChevronDown, fg);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.on_hover_text("按导入时间或发表年份筛选")
+}
+
+fn section_hdr(ui: &mut Ui, p: &GlassPalette, title: &str) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
+    ui.painter().text(
+        Pos2::new(r.left() + 8.0, r.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(10.6),
+        p.text_tertiary,
+    );
+}
+
+fn check_menu_row(ui: &mut Ui, p: &GlassPalette, label: &str, selected: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 27.0), Sense::click());
+    let (hov, _) = animate_button(ui, &resp);
+    let painter = ui.painter();
+    if hov > 0.01 || selected {
+        let base = if selected { p.accent_soft } else { Color32::TRANSPARENT };
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(8),
+            lerp_color(base, p.hover_bg, hov * if selected { 0.35 } else { 1.0 }),
+        );
+    }
+    let fg = if selected { p.accent } else { p.text_primary };
+    painter.text(
+        Pos2::new(rect.left() + 10.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(12.2),
+        fg,
+    );
+    if selected {
+        paint_icon(painter, Pos2::new(rect.right() - 12.0, rect.center().y), 11.0, AppleIcon::Check, p.accent);
+    }
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

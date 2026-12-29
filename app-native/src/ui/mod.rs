@@ -48,6 +48,11 @@ pub struct LitManagerApp {
 
     view: String,
     selected_cat: Option<String>,
+    selected_tag: Option<String>,
+    date_filter: String,
+    last_date_filter: String,
+    all_tags: Vec<(String, i64)>,
+    available_years: Vec<i32>,
     query: String,
     last_query: String,
     sort: String,
@@ -133,6 +138,11 @@ impl LitManagerApp {
             settings,
             view: "all".to_string(),
             selected_cat: None,
+            selected_tag: None,
+            date_filter: "all".to_string(),
+            last_date_filter: "all".to_string(),
+            all_tags: Vec::new(),
+            available_years: Vec::new(),
             query: String::new(),
             last_query: String::new(),
             sort: "created_desc".to_string(),
@@ -187,6 +197,12 @@ impl LitManagerApp {
                 Some(self.query.trim().to_string())
             },
             sort: Some(self.sort.clone()),
+            tag: self.selected_tag.clone(),
+            date_filter: if self.date_filter == "all" {
+                None
+            } else {
+                Some(self.date_filter.clone())
+            },
         };
 
         let conn = self.state.db.lock().unwrap();
@@ -195,6 +211,12 @@ impl LitManagerApp {
         }
         if let Ok(cats) = db::list_categories(&conn) {
             self.categories = cats;
+        }
+        if let Ok(tags) = db::list_all_tags(&conn) {
+            self.all_tags = tags;
+        }
+        if let Ok(years) = db::list_all_years(&conn) {
+            self.available_years = years;
         }
         if let Ok(stats) = db::get_stats(&conn) {
             self.stats = stats;
@@ -208,6 +230,8 @@ impl LitManagerApp {
             if let Some(found) = self.papers.iter().find(|p| &p.id == sid) {
                 if self.draft.paper_id.as_deref() != Some(sid.as_str()) {
                     self.draft.load_from(found);
+                } else {
+                    self.draft.tags = found.tags.clone();
                 }
             }
         }
@@ -464,9 +488,13 @@ impl eframe::App for LitManagerApp {
             }
         }
 
-        if self.query != self.last_query || self.sort != self.last_sort {
+        if self.query != self.last_query
+            || self.sort != self.last_sort
+            || self.date_filter != self.last_date_filter
+        {
             self.last_query = self.query.clone();
             self.last_sort = self.sort.clone();
+            self.last_date_filter = self.date_filter.clone();
             self.reload_from_db();
         }
 
@@ -540,13 +568,15 @@ impl eframe::App for LitManagerApp {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::B)) {
             self.sidebar_collapsed = !self.sidebar_collapsed;
         }
-        // Escape exits multi-select mode when no modal or floating category menu is open
-        let cat_menu_open = ctx.data(|d| {
-            d.get_temp::<bool>(egui::Id::new("batch_cat_menu_open"))
-                .unwrap_or(false)
+        // Escape exits multi-select mode when no modal or floating popover is open
+        let any_popover_open = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("batch_cat_menu_open")).unwrap_or(false)
+                || d.get_temp::<bool>(egui::Id::new("batch_tag_menu_open")).unwrap_or(false)
+                || d.get_temp::<bool>(egui::Id::new("date_filter_menu_open")).unwrap_or(false)
+                || d.get_temp::<String>(egui::Id::new("detail_tag_pop_paper")).is_some()
         });
         if self.multi_select_mode
-            && !cat_menu_open
+            && !any_popover_open
             && !self.show_lan_modal
             && !self.show_settings_modal
             && self.confirm_delete.is_none()
@@ -638,8 +668,10 @@ impl eframe::App for LitManagerApp {
                         &p,
                         &self.stats,
                         &self.categories,
+                        &self.all_tags,
                         &self.view,
                         self.selected_cat.as_deref(),
+                        self.selected_tag.as_deref(),
                         &mut self.adding_cat,
                         &mut self.new_cat_name,
                         &mut self.new_cat_color,
@@ -648,6 +680,10 @@ impl eframe::App for LitManagerApp {
                     );
                     if let Some(c) = s_act.select_category {
                         self.selected_cat = c;
+                        self.reload_from_db();
+                    }
+                    if let Some(t) = s_act.select_tag {
+                        self.selected_tag = t;
                         self.reload_from_db();
                     }
                     if let Some(v) = s_act.select_view {
@@ -992,12 +1028,20 @@ impl eframe::App for LitManagerApp {
                     &p,
                     &self.papers,
                     &self.categories,
+                    &self.all_tags,
+                    &self.available_years,
                     &self.view,
+                    &mut self.date_filter,
+                    self.selected_tag.as_deref(),
                     &mut self.sort,
                     self.selected_paper_id.as_deref(),
                     &mut self.multi_select_mode,
                     &mut self.selected_ids,
                 );
+                if let Some(t) = l_act.select_tag {
+                    self.selected_tag = t;
+                    self.reload_from_db();
+                }
                 if l_act.import_papers {
                     if let Some(files) = rfd::FileDialog::new()
                         .set_title("选择要导入的文献文件")
@@ -1101,6 +1145,37 @@ impl eframe::App for LitManagerApp {
                     self.reload_from_db();
                     self.show_toast(format!("已将 {} 篇文献移至「{}」", count, cat_name));
                 }
+                if let Some((ids, raw_tag)) = l_act.batch_add_tag {
+                    let added = db::parse_tags(&raw_tag);
+                    if !added.is_empty() {
+                        let count = ids.len();
+                        let label = db::join_tags(&added);
+                        {
+                            let conn = self.state.db.lock().unwrap();
+                            for id in &ids {
+                                if let Ok(Some(paper)) = db::get_paper(&conn, id) {
+                                    let mut merged = db::parse_tags(&paper.tags);
+                                    for t in &added {
+                                        if !merged.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                                            merged.push(t.clone());
+                                        }
+                                    }
+                                    let _ = db::update_paper(
+                                        &conn,
+                                        id,
+                                        &db::UpdatePaper {
+                                            tags: Some(db::join_tags(&merged)),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        self.state.emit("papers_changed");
+                        self.reload_from_db();
+                        self.show_toast(format!("已为 {} 篇文献添加标签「{}」", count, label));
+                    }
+                }
                 if let Some(papers) = l_act.batch_delete {
                     if !papers.is_empty() {
                         self.confirm_batch_delete = Some(papers);
@@ -1121,6 +1196,7 @@ impl eframe::App for LitManagerApp {
                     &p,
                     selected_paper.as_ref(),
                     &self.categories,
+                    &self.all_tags,
                     &mut self.draft,
                     &mut self.detail_tab,
                     att_hover,
@@ -1128,9 +1204,14 @@ impl eframe::App for LitManagerApp {
                 if d_act.att_box_rect.is_some() {
                     self.att_box_rect = d_act.att_box_rect;
                 }
+                if let Some(tag) = d_act.select_tag {
+                    self.selected_tag = Some(tag);
+                    self.reload_from_db();
+                }
                 if let Some((id, upd)) = d_act.update_paper {
                     let read_changed = upd.is_read;
                     let star_changed = upd.is_starred;
+                    let tags_changed = upd.tags.is_some();
                     {
                         let conn = self.state.db.lock().unwrap();
                         let _ = db::update_paper(&conn, &id, &upd);
@@ -1141,6 +1222,8 @@ impl eframe::App for LitManagerApp {
                         self.show_toast(if nr { "阅读状态已更新 · 已标为已读" } else { "阅读状态已更新 · 已标为未读" });
                     } else if let Some(ns) = star_changed {
                         self.show_toast(if ns { "已加入星标收藏" } else { "已取消星标" });
+                    } else if tags_changed {
+                        self.show_toast("已更新文献标签");
                     }
                 }
                 if let Some(id) = d_act.open_paper {
