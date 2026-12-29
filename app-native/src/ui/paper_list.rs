@@ -146,6 +146,7 @@ pub fn show_paper_list_column(
                     .id_salt("paper_list_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
                         let row_w = (ui.available_width() - 4.0).max(240.0);
                         for paper in papers {
                             let is_selected = selected_paper_id == Some(paper.id.as_str());
@@ -243,35 +244,38 @@ pub fn show_paper_list_column(
                                 Pos2::new(text_left, rr.top() + 62.0),
                                 Vec2::new(title_max_w, 22.0),
                             );
-                            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(pill_rect), |ui| {
-                                centered_row(ui, 20.0, |ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    if let Some(cid) = paper.category_id.as_deref() {
-                                        if let Some(cat) = cat_map.get(cid) {
-                                            let (fg, bg) = pastel_tag_colors(&cat.name, p.is_dark);
-                                            draw_badge(ui, &cat.name, fg, bg);
-                                        }
+                            let mut pill_ui = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(pill_rect)
+                                    .id_salt(("list_pills", &paper.id)),
+                            );
+                            centered_row(&mut pill_ui, 20.0, |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if let Some(cid) = paper.category_id.as_deref() {
+                                    if let Some(cat) = cat_map.get(cid) {
+                                        let (fg, bg) = pastel_tag_colors(&cat.name, p.is_dark);
+                                        draw_badge(ui, &cat.name, fg, bg);
                                     }
-                                    for tag in paper.tags.split(',').map(str::trim).filter(|t| !t.is_empty()).take(2) {
-                                        let (fg, bg) = pastel_tag_colors(tag, p.is_dark);
-                                        draw_badge(ui, tag, fg, bg);
-                                    }
-                                    if paper.attachments.iter().any(|a| a.kind == "translation") {
-                                        let (_, _, fg, bg) = attachment_kind_meta("translation", p.is_dark);
-                                        draw_badge(ui, "中文翻译", fg, bg);
-                                    }
-                                    if !paper.attachments.is_empty() {
-                                        draw_badge(
-                                            ui,
-                                            &format!("{}个附件", paper.attachments.len()),
-                                            p.text_secondary,
-                                            p.soft_surface,
-                                        );
-                                    }
-                                    if paper.storage_mode == "linked" && paper.tags.trim().is_empty() && paper.category_id.is_none() {
-                                        draw_badge(ui, "外部链接", p.text_secondary, p.soft_surface);
-                                    }
-                                });
+                                }
+                                for tag in paper.tags.split(',').map(str::trim).filter(|t| !t.is_empty()).take(2) {
+                                    let (fg, bg) = pastel_tag_colors(tag, p.is_dark);
+                                    draw_badge(ui, tag, fg, bg);
+                                }
+                                if paper.attachments.iter().any(|a| a.kind == "translation") {
+                                    let (_, _, fg, bg) = attachment_kind_meta("translation", p.is_dark);
+                                    draw_badge(ui, "中文翻译", fg, bg);
+                                }
+                                if !paper.attachments.is_empty() {
+                                    draw_badge(
+                                        ui,
+                                        &format!("{}个附件", paper.attachments.len()),
+                                        p.text_secondary,
+                                        p.soft_surface,
+                                    );
+                                }
+                                if paper.storage_mode == "linked" && paper.tags.trim().is_empty() && paper.category_id.is_none() {
+                                    draw_badge(ui, "外部链接", p.text_secondary, p.soft_surface);
+                                }
                             });
 
                             // Right Status Column: green "✓ 已读" / grey "○ 未读" pill + date + quick star + "•••"
@@ -280,14 +284,19 @@ pub fn show_paper_list_column(
                                 Vec2::new(68.0, 24.0),
                             );
                             let mut status_clicked = false;
-                            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(status_rect), |ui| {
-                                if read_status_pill(ui, paper.is_read, p)
+                            {
+                                let mut status_ui = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(status_rect)
+                                        .id_salt(("list_status", &paper.id)),
+                                );
+                                if read_status_pill(&mut status_ui, paper.is_read, p)
                                     .on_hover_text(if paper.is_read { "点击改为未读" } else { "点击标为已读" })
                                     .clicked()
                                 {
                                     status_clicked = true;
                                 }
-                            });
+                            }
                             if status_clicked {
                                 action.toggle_read = Some((paper.id.clone(), !paper.is_read));
                             }
@@ -299,11 +308,16 @@ pub fn show_paper_list_column(
                                     Pos2::new(rr.right() - 38.0, rr.top() + 34.0),
                                     Vec2::splat(24.0),
                                 );
-                                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(star_rect), |ui| {
-                                    if star_button(ui, ("list_star", &paper.id), paper.is_starred, 24.0, p).clicked() {
+                                {
+                                    let mut star_ui = ui.new_child(
+                                        egui::UiBuilder::new()
+                                            .max_rect(star_rect)
+                                            .id_salt(("list_star_ui", &paper.id)),
+                                    );
+                                    if star_button(&mut star_ui, ("list_star", &paper.id), paper.is_starred, 24.0, p).clicked() {
                                         star_clicked = true;
                                     }
-                                });
+                                }
                                 if star_clicked {
                                     action.toggle_star = Some((paper.id.clone(), !paper.is_starred));
                                 }
@@ -327,24 +341,28 @@ pub fn show_paper_list_column(
                                 Vec2::splat(24.0),
                             );
                             let mut more_clicked = false;
-                            let mut more_resp_opt = None;
-                            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(more_rect), |ui| {
+                            {
+                                let mut more_ui = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(more_rect)
+                                        .id_salt(("list_more", &paper.id)),
+                                );
                                 let m_alpha = if is_selected || hov > 0.05 { 255 } else { 150 };
                                 let mc = with_alpha(p.text_tertiary, m_alpha);
-                                let resp = icon_button(
-                                    ui,
+                                if icon_button(
+                                    &mut more_ui,
                                     AppleIcon::MoreDots,
                                     24.0,
                                     13.5,
                                     mc,
                                     p.selected_bg,
                                     "更多操作",
-                                );
-                                if resp.clicked() {
+                                )
+                                .clicked()
+                                {
                                     more_clicked = true;
                                 }
-                                more_resp_opt = Some(resp);
-                            });
+                            }
 
                             // Shared floating Apple menu state: Option<(paper_id, anchor_pos, right_aligned)>
                             let ctx = ui.ctx().clone();
@@ -471,7 +489,6 @@ pub fn show_paper_list_column(
                                     }
                                 }
                             }
-                            let _ = more_resp_opt;
                             ctx.data_mut(|d| {
                                 if let Some(st) = menu_state {
                                     d.insert_temp(menu_id, st);
