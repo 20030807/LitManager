@@ -23,7 +23,7 @@ jobs:
           if ($ref -match '^v(.+)$') {
             $ver = $Matches[1]
           } else {
-            $ver = "2.0.1"
+            $ver = "2.0.2"
           }
           "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Release version: $ver"
