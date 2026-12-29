@@ -702,3 +702,77 @@ pub fn show_delete_modal(
 
     (confirm, cancel || closed)
 }
+
+#[allow(clippy::too_many_arguments)]
+pub fn show_batch_delete_modal(
+    ctx: &Context,
+    p: &GlassPalette,
+    shell_rect: Rect,
+    shell_cr: CornerRadius,
+    open_time: f64,
+    count: usize,
+    managed_count: usize,
+) -> (bool, bool) {
+    let mut confirm = false;
+    let mut cancel = false;
+
+    let subtitle = if managed_count == count {
+        "软件库内的复制副本及所有附件将一并清理。".to_string()
+    } else if managed_count == 0 {
+        "仅移除列表记录，不会删除你电脑上的原文件。".to_string()
+    } else {
+        format!("其中 {} 篇托管副本及附件将被清理，其余仅移除记录。", managed_count)
+    };
+
+    let closed = with_modal_shell(
+        ctx,
+        "batch_delete_modal_area",
+        p,
+        shell_rect,
+        shell_cr,
+        open_time,
+        Vec2::new(380.0, 196.0),
+        |ui, close_flag| {
+            centered_row(ui, 34.0, |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let (ir, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                ui.painter().rect_filled(ir, CornerRadius::same(10), p.danger_soft);
+                paint_icon(ui.painter(), ir.center(), 17.0, AppleIcon::Trash, p.danger);
+                ui.label(
+                    egui::RichText::new(format!("确认删除选中的 {} 篇文献？", count))
+                        .size(15.5)
+                        .strong()
+                        .color(p.text_primary),
+                );
+            });
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("此操作不可撤销，请确认要移除所选文献。")
+                    .size(13.0)
+                    .color(p.text_primary),
+            );
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(subtitle).size(11.8).color(p.text_tertiary));
+            ui.add_space(20.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if glass_button(
+                    ui,
+                    "确认删除",
+                    Some(AppleIcon::Trash),
+                    p,
+                    Some((p.danger, p.danger_soft)),
+                )
+                .clicked()
+                {
+                    confirm = true;
+                }
+                if glass_button(ui, "取消", None, p, None).clicked() {
+                    cancel = true;
+                    *close_flag = true;
+                }
+            });
+        },
+    );
+
+    (confirm, cancel || closed)
+}

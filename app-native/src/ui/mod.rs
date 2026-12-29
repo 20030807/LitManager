@@ -16,9 +16,10 @@ use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, Sense,
     Shadow, Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2,
 };
-use modals::{show_delete_modal, show_lan_modal, show_settings_modal};
+use modals::{show_batch_delete_modal, show_delete_modal, show_lan_modal, show_settings_modal};
 use paper_list::show_paper_list_column;
 use sidebar::show_sidebar;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -68,7 +69,10 @@ pub struct LitManagerApp {
     modal_open_time: f64,
     sidebar_collapsed: bool,
     search_focused: bool,
+    multi_select_mode: bool,
+    selected_ids: HashSet<String>,
     confirm_delete: Option<Paper>,
+    confirm_batch_delete: Option<Vec<Paper>>,
     pin_draft: String,
     lan_info_cache: Option<(String, lan::LanInfo)>,
     qr_texture: Option<TextureHandle>,
@@ -147,7 +151,10 @@ impl LitManagerApp {
             modal_open_time: -10.0,
             sidebar_collapsed: false,
             search_focused: false,
+            multi_select_mode: false,
+            selected_ids: HashSet::new(),
             confirm_delete: None,
+            confirm_batch_delete: None,
             lan_info_cache: None,
             qr_texture: None,
             toast: None,
@@ -204,6 +211,7 @@ impl LitManagerApp {
                 }
             }
         }
+        self.selected_ids.retain(|id| self.papers.iter().any(|p| &p.id == id));
     }
 
     fn refresh_lan_qr(&mut self, ctx: &egui::Context) {
@@ -482,7 +490,12 @@ impl eframe::App for LitManagerApp {
         let shell_cr = CornerRadius::same(corner_r);
 
         // Frameless window edge/corner resize handles when not maximized
-        if !is_max && !self.show_lan_modal && !self.show_settings_modal && self.confirm_delete.is_none() {
+        if !is_max
+            && !self.show_lan_modal
+            && !self.show_settings_modal
+            && self.confirm_delete.is_none()
+            && self.confirm_batch_delete.is_none()
+        {
             if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
                 let edge = 5.0;
                 let corner = 11.0;
@@ -526,6 +539,22 @@ impl eframe::App for LitManagerApp {
         // Ctrl+B shortcut toggles collapsible sidebar
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::B)) {
             self.sidebar_collapsed = !self.sidebar_collapsed;
+        }
+        // Escape exits multi-select mode when no modal or floating category menu is open
+        let cat_menu_open = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("batch_cat_menu_open"))
+                .unwrap_or(false)
+        });
+        if self.multi_select_mode
+            && !cat_menu_open
+            && !self.show_lan_modal
+            && !self.show_settings_modal
+            && self.confirm_delete.is_none()
+            && self.confirm_batch_delete.is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.multi_select_mode = false;
+            self.selected_ids.clear();
         }
         let sb_t = ctx.animate_bool_with_time(
             egui::Id::new("sidebar_open_anim"),
@@ -966,6 +995,8 @@ impl eframe::App for LitManagerApp {
                     &self.view,
                     &mut self.sort,
                     self.selected_paper_id.as_deref(),
+                    &mut self.multi_select_mode,
+                    &mut self.selected_ids,
                 );
                 if l_act.import_papers {
                     if let Some(files) = rfd::FileDialog::new()
@@ -1022,6 +1053,59 @@ impl eframe::App for LitManagerApp {
                 if let Some(paper) = l_act.delete_paper {
                     self.confirm_delete = Some(paper);
                     self.modal_open_time = ctx.input(|i| i.time);
+                }
+                if let Some((ids, next)) = l_act.batch_set_read {
+                    let count = ids.len();
+                    {
+                        let conn = self.state.db.lock().unwrap();
+                        for id in &ids {
+                            let _ = db::update_paper(
+                                &conn,
+                                id,
+                                &db::UpdatePaper {
+                                    is_read: Some(next),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                    }
+                    self.state.emit("papers_changed");
+                    self.reload_from_db();
+                    self.show_toast(format!(
+                        "已将 {} 篇文献标为{}",
+                        count,
+                        if next { "已读" } else { "未读" }
+                    ));
+                }
+                if let Some((ids, cat_opt)) = l_act.batch_set_category {
+                    let count = ids.len();
+                    let cat_name = cat_opt
+                        .as_deref()
+                        .and_then(|cid| self.categories.iter().find(|c| c.id == cid))
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| "未分类".to_string());
+                    {
+                        let conn = self.state.db.lock().unwrap();
+                        for id in &ids {
+                            let _ = db::update_paper(
+                                &conn,
+                                id,
+                                &db::UpdatePaper {
+                                    category_id: Some(cat_opt.clone()),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                    }
+                    self.state.emit("papers_changed");
+                    self.reload_from_db();
+                    self.show_toast(format!("已将 {} 篇文献移至「{}」", count, cat_name));
+                }
+                if let Some(papers) = l_act.batch_delete {
+                    if !papers.is_empty() {
+                        self.confirm_batch_delete = Some(papers);
+                        self.modal_open_time = ctx.input(|i| i.time);
+                    }
                 }
 
                 // 4. Right Inspector Panel
@@ -1250,6 +1334,49 @@ impl eframe::App for LitManagerApp {
                 self.confirm_delete = None;
             } else if close {
                 self.confirm_delete = None;
+            }
+        }
+
+        if let Some(targets) = self.confirm_batch_delete.clone() {
+            let managed_count = targets.iter().filter(|t| t.storage_mode == "managed").count();
+            let (confirm, close) = show_batch_delete_modal(
+                ctx,
+                &p,
+                shell_rect,
+                shell_cr,
+                self.modal_open_time,
+                targets.len(),
+                managed_count,
+            );
+            if confirm {
+                let mut deleted = 0usize;
+                let mut removed_ids = Vec::with_capacity(targets.len());
+                {
+                    let conn = self.state.db.lock().unwrap();
+                    for t in &targets {
+                        if let Ok(Some(r)) = db::delete_paper(&conn, &t.id) {
+                            removed_ids.push(r.id);
+                            deleted += 1;
+                        }
+                    }
+                }
+                for rid in &removed_ids {
+                    storage::remove_paper_dir(&self.state.data_dir, rid);
+                    if self.selected_paper_id.as_deref() == Some(rid.as_str()) {
+                        self.selected_paper_id = None;
+                        self.draft = PaperDraft::default();
+                    }
+                    self.selected_ids.remove(rid);
+                }
+                self.state.emit("papers_changed");
+                self.reload_from_db();
+                if self.papers.is_empty() {
+                    self.multi_select_mode = false;
+                }
+                self.show_toast(format!("已删除 {} 篇文献", deleted));
+                self.confirm_batch_delete = None;
+            } else if close {
+                self.confirm_batch_delete = None;
             }
         }
 

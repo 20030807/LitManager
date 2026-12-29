@@ -2,14 +2,15 @@ use crate::db::{Category, Paper};
 use crate::ui::theme::{attachment_kind_meta, pastel_tag_colors, GlassPalette};
 use crate::ui::widgets::{
     animate_button, apple_dropdown_pill, centered_row, draw_badge, filter_pill, format_bytes,
-    format_short_date, icon_button, lerp_color, paint_icon, paint_paper_thumbnail,
-    read_status_pill, star_button, with_alpha, AppleIcon,
+    format_short_date, icon_button, lerp_color, paint_apple_hover_sheen, paint_click_fx,
+    paint_icon, paint_paper_thumbnail, parse_hex_color, read_status_pill, scale_rect_center,
+    star_button, with_alpha, AppleIcon,
 };
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Shadow, Stroke,
-    StrokeKind, Ui, Vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Pos2, Rect, Sense,
+    Shadow, Stroke, StrokeKind, Ui, Vec2,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct ListAction {
     pub import_papers: bool,
@@ -21,6 +22,9 @@ pub struct ListAction {
     pub toggle_star: Option<(String, bool)>,
     pub add_attachment: Option<String>,
     pub delete_paper: Option<Paper>,
+    pub batch_set_read: Option<(Vec<String>, bool)>,
+    pub batch_set_category: Option<(Vec<String>, Option<String>)>,
+    pub batch_delete: Option<Vec<Paper>>,
 }
 
 impl ListAction {
@@ -35,6 +39,9 @@ impl ListAction {
             toggle_star: None,
             add_attachment: None,
             delete_paper: None,
+            batch_set_read: None,
+            batch_set_category: None,
+            batch_delete: None,
         }
     }
 }
@@ -52,6 +59,8 @@ pub fn show_paper_list_column(
     view: &str,
     sort: &mut String,
     selected_paper_id: Option<&str>,
+    multi_select_mode: &mut bool,
+    selected_ids: &mut HashSet<String>,
 ) -> ListAction {
     let mut action = ListAction::none();
     let cat_map: HashMap<&str, &Category> = categories.iter().map(|c| (c.id.as_str(), c)).collect();
@@ -93,6 +102,7 @@ pub fn show_paper_list_column(
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 7.0;
                     let sort_options = [
                         ("created_desc", "最新导入"),
                         ("unread_first", "未读优先"),
@@ -117,8 +127,238 @@ pub fn show_paper_list_column(
                     ) {
                         *sort = new_sort;
                     }
+
+                    let ms_label = if *multi_select_mode { "完成" } else { "多选" };
+                    if filter_pill(ui, ms_label, *multi_select_mode, p).clicked() {
+                        *multi_select_mode = !*multi_select_mode;
+                        if !*multi_select_mode {
+                            selected_ids.clear();
+                            ui.ctx().data_mut(|d| {
+                                d.remove::<bool>(egui::Id::new("batch_cat_menu_open"));
+                            });
+                        }
+                    }
                 });
             });
+
+            // Smooth multi-select animation factor (0.0 -> 1.0 over 180ms)
+            let ms_t = ui.ctx().animate_bool_with_time(
+                egui::Id::new("multi_select_anim"),
+                *multi_select_mode,
+                0.18,
+            );
+
+            // Batch Action Bar shown when multi-select mode is active
+            if *multi_select_mode {
+                ui.add_space(6.0);
+                let selected_papers: Vec<Paper> = papers
+                    .iter()
+                    .filter(|x| selected_ids.contains(&x.id))
+                    .cloned()
+                    .collect();
+                let sel_ids_vec: Vec<String> =
+                    selected_papers.iter().map(|x| x.id.clone()).collect();
+                let sel_count = selected_papers.len();
+                let all_selected = !papers.is_empty() && sel_count == papers.len();
+                let has_sel = sel_count > 0;
+
+                Frame::NONE
+                    .fill(p.soft_surface)
+                    .corner_radius(CornerRadius::same(12))
+                    .stroke(Stroke::new(1.0_f32, p.glass_border))
+                    .inner_margin(Margin::symmetric(10, 5))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        centered_row(ui, 26.0, |ui| {
+                            ui.spacing_mut().item_spacing.x = 7.0;
+                            let sel_lbl = if all_selected { "取消全选" } else { "全选" };
+                            if batch_pill_btn(
+                                ui,
+                                "batch_toggle_all",
+                                sel_lbl,
+                                None,
+                                false,
+                                p,
+                                !papers.is_empty(),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                if all_selected {
+                                    selected_ids.clear();
+                                } else {
+                                    for paper in papers {
+                                        selected_ids.insert(paper.id.clone());
+                                    }
+                                }
+                            }
+                            let count_col = if has_sel { p.accent } else { p.text_tertiary };
+                            ui.label(
+                                egui::RichText::new(format!("已选 {} 篇", sel_count))
+                                    .size(12.0)
+                                    .strong()
+                                    .color(count_col),
+                            );
+
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+
+                                if batch_pill_btn(
+                                    ui,
+                                    "batch_delete",
+                                    "删除",
+                                    Some(AppleIcon::Trash),
+                                    false,
+                                    p,
+                                    has_sel,
+                                    Some((p.danger, p.danger_soft)),
+                                )
+                                .clicked()
+                                {
+                                    action.batch_delete = Some(selected_papers.clone());
+                                }
+
+                                // Category assignment button with floating Apple dropdown menu
+                                let cat_btn_resp = batch_pill_btn(
+                                    ui,
+                                    "batch_cat",
+                                    "分类",
+                                    Some(AppleIcon::ChevronDown),
+                                    true,
+                                    p,
+                                    has_sel,
+                                    None,
+                                );
+                                let ctx = ui.ctx().clone();
+                                let cat_menu_id = egui::Id::new("batch_cat_menu_open");
+                                let mut cat_menu_open =
+                                    ctx.data(|d| d.get_temp::<bool>(cat_menu_id).unwrap_or(false));
+                                let mut opened_cat_this_frame = false;
+                                if cat_btn_resp.clicked() && has_sel {
+                                    opened_cat_this_frame = true;
+                                    cat_menu_open = !cat_menu_open;
+                                }
+                                if !has_sel {
+                                    cat_menu_open = false;
+                                }
+                                if cat_menu_open {
+                                    let menu_w = 156.0_f32;
+                                    let screen = ctx.screen_rect();
+                                    let mut mx = cat_btn_resp.rect.right() - menu_w;
+                                    if mx < screen.left() + 8.0 {
+                                        mx = screen.left() + 8.0;
+                                    }
+                                    if mx + menu_w > screen.right() - 8.0 {
+                                        mx = screen.right() - menu_w - 8.0;
+                                    }
+                                    let my = cat_btn_resp.rect.bottom() + 6.0;
+                                    let mut close_cat_menu = false;
+
+                                    let area_resp = egui::Area::new(egui::Id::new("batch_cat_menu_area"))
+                                        .order(egui::Order::Foreground)
+                                        .fixed_pos(Pos2::new(mx, my))
+                                        .show(&ctx, |ui| {
+                                            Frame::NONE
+                                                .fill(p.glass_strong_bg)
+                                                .corner_radius(CornerRadius::same(12))
+                                                .stroke(Stroke::new(1.0_f32, p.glass_border))
+                                                .shadow(Shadow {
+                                                    offset: [0, 8],
+                                                    blur: 22,
+                                                    spread: 0,
+                                                    color: p.shadow_color,
+                                                })
+                                                .inner_margin(Margin::same(6))
+                                                .show(ui, |ui| {
+                                                    ui.set_min_width(menu_w - 12.0);
+                                                    ui.set_max_width(menu_w - 12.0);
+                                                    ui.spacing_mut().item_spacing.y = 0.0;
+
+                                                    if cat_menu_row(ui, p, None, "未分类").clicked() {
+                                                        action.batch_set_category =
+                                                            Some((sel_ids_vec.clone(), None));
+                                                        close_cat_menu = true;
+                                                    }
+                                                    if !categories.is_empty() {
+                                                        menu_sep(ui, p);
+                                                    }
+                                                    for cat in categories {
+                                                        if cat_menu_row(
+                                                            ui,
+                                                            p,
+                                                            Some(parse_hex_color(&cat.color)),
+                                                            &cat.name,
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            action.batch_set_category = Some((
+                                                                sel_ids_vec.clone(),
+                                                                Some(cat.id.clone()),
+                                                            ));
+                                                            close_cat_menu = true;
+                                                        }
+                                                    }
+                                                });
+                                        });
+
+                                    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                                    let clicked_outside = !opened_cat_this_frame
+                                        && ctx.input(|i| {
+                                            (i.pointer.primary_clicked()
+                                                || i.pointer.secondary_clicked())
+                                                && i.pointer
+                                                    .interact_pos()
+                                                    .map(|pos| {
+                                                        !area_resp.response.rect.contains(pos)
+                                                            && !cat_btn_resp.rect.contains(pos)
+                                                    })
+                                                    .unwrap_or(false)
+                                        });
+                                    if close_cat_menu || esc || clicked_outside {
+                                        cat_menu_open = false;
+                                    }
+                                }
+                                ctx.data_mut(|d| {
+                                    if cat_menu_open {
+                                        d.insert_temp(cat_menu_id, true);
+                                    } else {
+                                        d.remove::<bool>(cat_menu_id);
+                                    }
+                                });
+
+                                if batch_pill_btn(
+                                    ui,
+                                    "batch_unread",
+                                    "未读",
+                                    Some(AppleIcon::Circle),
+                                    false,
+                                    p,
+                                    has_sel,
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    action.batch_set_read = Some((sel_ids_vec.clone(), false));
+                                }
+
+                                if batch_pill_btn(
+                                    ui,
+                                    "batch_read",
+                                    "已读",
+                                    Some(AppleIcon::Check),
+                                    false,
+                                    p,
+                                    has_sel,
+                                    Some((p.success, p.success_soft)),
+                                )
+                                .clicked()
+                                {
+                                    action.batch_set_read = Some((sel_ids_vec.clone(), true));
+                                }
+                            });
+                        });
+                    });
+            }
 
             ui.add_space(6.0);
 
@@ -150,16 +390,18 @@ pub fn show_paper_list_column(
                         let row_w = (ui.available_width() - 4.0).max(240.0);
                         for paper in papers {
                             let is_selected = selected_paper_id == Some(paper.id.as_str());
+                            let is_checked = *multi_select_mode && selected_ids.contains(&paper.id);
+                            let card_active = if *multi_select_mode { is_checked } else { is_selected };
                             let row_h = 94.0;
                             let (rr_raw, rresp) = ui.allocate_exact_size(Vec2::new(row_w, row_h), Sense::click());
                             let (hov, prs) = animate_button(ui, &rresp);
-                            // Gentle macOS hover lift (2px up) on non-selected cards
-                            let lift_y = if is_selected { 0.0 } else { -2.0 * hov };
+                            // Gentle macOS hover lift (2px up) on non-active cards
+                            let lift_y = if card_active { 0.0 } else { -2.0 * hov };
                             let rr = rr_raw.translate(Vec2::new(0.0, lift_y));
                             let rp = ui.painter().clone();
 
-                            // Apple Native List Row: selected has #E8EDF7 fill + 3.5px #007AFF left accent bar!
-                            if is_selected {
+                            // Apple Native List Row: selected/checked has #E8EDF7 fill + 3.5px #007AFF left accent bar!
+                            if card_active {
                                 let cr = CornerRadius::same(12);
                                 rp.rect_filled(rr, cr, p.selected_bg);
                                 rp.rect_stroke(rr, cr, Stroke::new(1.0_f32, p.selected_border), StrokeKind::Inside);
@@ -189,9 +431,39 @@ pub fn show_paper_list_column(
                                 );
                             }
 
+                            // Animated circular Apple checkbox on left when multi-select mode is active
+                            let cb_offset = 28.0 * ms_t;
+                            if ms_t > 0.05 {
+                                let cb_c = Pos2::new(rr.left() + 24.0, rr.center().y);
+                                if is_checked {
+                                    rp.circle_filled(
+                                        cb_c,
+                                        9.0 * ms_t,
+                                        with_alpha(p.accent, (255.0 * ms_t).round() as u8),
+                                    );
+                                    paint_icon(
+                                        &rp,
+                                        cb_c,
+                                        10.5 * ms_t,
+                                        AppleIcon::Check,
+                                        with_alpha(Color32::WHITE, (255.0 * ms_t).round() as u8),
+                                    );
+                                } else {
+                                    let stroke_col = lerp_color(p.text_tertiary, p.accent, hov);
+                                    rp.circle_stroke(
+                                        cb_c,
+                                        8.5 * ms_t,
+                                        Stroke::new(
+                                            1.5_f32,
+                                            with_alpha(stroke_col, (255.0 * ms_t).round() as u8),
+                                        ),
+                                    );
+                                }
+                            }
+
                             // Miniature Academic Paper Cover Thumbnail (46x60)
                             let thumb_rect = Rect::from_min_size(
-                                Pos2::new(rr.left() + 16.0, rr.center().y - 30.0),
+                                Pos2::new(rr.left() + 16.0 + cb_offset, rr.center().y - 30.0),
                                 Vec2::new(46.0, 60.0),
                             );
                             paint_paper_thumbnail(&rp, thumb_rect, &paper.venue, &paper.title, &paper.file_name, p);
@@ -201,7 +473,7 @@ pub fn show_paper_list_column(
                             let right_col_w = 136.0;
                             let title_max_w = (rr.right() - right_col_w - text_left - 8.0).max(120.0);
 
-                            let title_col = if is_selected {
+                            let title_col = if card_active {
                                 p.text_primary
                             } else {
                                 lerp_color(p.text_primary, p.accent, hov)
@@ -501,9 +773,23 @@ pub fn show_paper_list_column(
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
                             if rresp.clicked() && !status_clicked && !star_clicked && !more_clicked {
-                                action.select_paper = Some(paper.id.clone());
+                                if *multi_select_mode {
+                                    if selected_ids.contains(&paper.id) {
+                                        selected_ids.remove(&paper.id);
+                                    } else {
+                                        selected_ids.insert(paper.id.clone());
+                                    }
+                                    action.select_paper = Some(paper.id.clone());
+                                } else {
+                                    action.select_paper = Some(paper.id.clone());
+                                }
                             }
-                            if rresp.double_clicked() && !status_clicked && !star_clicked && !more_clicked {
+                            if !*multi_select_mode
+                                && rresp.double_clicked()
+                                && !status_clicked
+                                && !star_clicked
+                                && !more_clicked
+                            {
                                 action.open_paper = Some(paper.id.clone());
                             }
                         }
@@ -521,6 +807,124 @@ fn menu_sep(ui: &mut Ui, p: &GlassPalette) {
         [Pos2::new(r.left() + 8.0, r.center().y), Pos2::new(r.right() - 8.0, r.center().y)],
         Stroke::new(1.0_f32, p.divider),
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn batch_pill_btn(
+    ui: &mut Ui,
+    id_salt: &str,
+    label: &str,
+    icon: Option<AppleIcon>,
+    icon_right: bool,
+    p: &GlassPalette,
+    enabled: bool,
+    tint: Option<(Color32, Color32)>,
+) -> egui::Response {
+    let font = FontId::proportional(11.6);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), p.text_primary);
+    let icon_w = if icon.is_some() { 15.0 } else { 0.0 };
+    let w = (galley.size().x + icon_w + 18.0).max(46.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), sense);
+    let (hov, prs) = if enabled {
+        animate_button(ui, &resp)
+    } else {
+        (0.0, 0.0)
+    };
+    let dr = scale_rect_center(rect, 1.0 - prs * 0.04);
+    let cr = CornerRadius::same(12);
+    let painter = ui.painter();
+
+    let (base_fg, base_bg) = if let Some((tfg, tbg)) = tint {
+        (tfg, tbg)
+    } else {
+        (p.text_primary, if p.is_dark { p.hover_bg } else { Color32::WHITE })
+    };
+    let fg = if enabled {
+        base_fg
+    } else {
+        with_alpha(p.text_tertiary, 145)
+    };
+    let bg = if enabled {
+        lerp_color(base_bg, with_alpha(base_fg, if p.is_dark { 52 } else { 32 }), hov * 0.45)
+    } else {
+        with_alpha(base_bg, if p.is_dark { 95 } else { 145 })
+    };
+    painter.rect_filled(dr, cr, bg);
+    painter.rect_stroke(
+        dr,
+        cr,
+        Stroke::new(
+            1.0_f32,
+            if enabled && hov > 0.01 {
+                lerp_color(p.glass_border, with_alpha(base_fg, 90), hov)
+            } else {
+                p.glass_border
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    if enabled {
+        paint_apple_hover_sheen(painter, dr, cr, hov, p.is_dark);
+        let _ = paint_click_fx(ui, painter, dr, cr, &resp, base_fg);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+    }
+
+    let total_inner = galley.size().x + if icon.is_some() { 14.0 } else { 0.0 };
+    let start_x = dr.center().x - total_inner * 0.5;
+    if let Some(ic) = icon {
+        if icon_right {
+            painter.text(Pos2::new(start_x, dr.center().y), Align2::LEFT_CENTER, label, font, fg);
+            paint_icon(
+                painter,
+                Pos2::new(start_x + galley.size().x + 9.0, dr.center().y),
+                10.5,
+                ic,
+                fg,
+            );
+        } else {
+            paint_icon(painter, Pos2::new(start_x + 5.0, dr.center().y), 11.5, ic, fg);
+            painter.text(
+                Pos2::new(start_x + 14.0, dr.center().y),
+                Align2::LEFT_CENTER,
+                label,
+                font,
+                fg,
+            );
+        }
+    } else {
+        painter.text(dr.center(), Align2::CENTER_CENTER, label, font, fg);
+    }
+    let _ = id_salt;
+    resp
+}
+
+fn cat_menu_row(ui: &mut Ui, p: &GlassPalette, dot_color: Option<Color32>, label: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
+    let (hov, _) = animate_button(ui, &resp);
+    let painter = ui.painter();
+    if hov > 0.01 {
+        painter.rect_filled(rect, CornerRadius::same(8), lerp_color(Color32::TRANSPARENT, p.hover_bg, hov));
+    }
+    let dot_c = Pos2::new(rect.left() + 14.0, rect.center().y);
+    if let Some(c) = dot_color {
+        painter.circle_filled(dot_c, 4.0, c);
+    } else {
+        painter.circle_stroke(dot_c, 4.0, Stroke::new(1.2_f32, p.text_tertiary));
+    }
+    painter.text(
+        Pos2::new(rect.left() + 26.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(12.2),
+        p.text_primary,
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 fn menu_item_row(
