@@ -44,6 +44,8 @@ pub struct DetailAction {
     pub delete_attachment: Option<Attachment>,
     pub att_box_rect: Option<Rect>,
     pub select_tag: Option<String>,
+    pub drag_out_paper: Option<String>,
+    pub drag_out_attachment: Option<String>,
 }
 
 impl DetailAction {
@@ -60,6 +62,8 @@ impl DetailAction {
             delete_attachment: None,
             att_box_rect: None,
             select_tag: None,
+            drag_out_paper: None,
+            drag_out_attachment: None,
         }
     }
 }
@@ -514,6 +518,7 @@ pub fn show_detail_panel(
 
                 egui::ScrollArea::vertical()
                     .id_salt("detail_scroll")
+                    .drag_to_scroll(false)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -555,12 +560,26 @@ pub fn show_detail_panel(
                                         });
 
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            let (tr, tresp) = ui.allocate_exact_size(Vec2::new(62.0, 80.0), Sense::click());
+                                            let (tr, tresp) = ui.allocate_exact_size(Vec2::new(62.0, 80.0), Sense::click_and_drag());
                                             paint_paper_thumbnail(ui.painter(), tr, &paper.venue, &paper.title, &paper.file_name, p);
-                                            if tresp.hovered() {
+                                            if tresp.dragged_by(egui::PointerButton::Primary) {
+                                                let dist = ui.ctx().input(|i| {
+                                                    i.pointer
+                                                        .press_origin()
+                                                        .zip(i.pointer.interact_pos())
+                                                        .map(|(a, b)| a.distance(b))
+                                                        .unwrap_or(0.0)
+                                                });
+                                                if dist >= 4.0 {
+                                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                                }
+                                                if dist >= 10.0 && action.drag_out_paper.is_none() {
+                                                    action.drag_out_paper = Some(paper.id.clone());
+                                                }
+                                            } else if tresp.hovered() {
                                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                             }
-                                            if tresp.on_hover_text("点击打开原文献").clicked() {
+                                            if tresp.on_hover_text("点击打开原文献 · 按住拖出文件").clicked() {
                                                 action.open_paper = Some(paper.id.clone());
                                             }
                                         });
@@ -652,9 +671,26 @@ pub fn show_detail_panel(
                                                                         .color(p.text_primary),
                                                                 )
                                                                 .truncate()
-                                                                .sense(Sense::click()),
+                                                                .sense(Sense::click_and_drag()),
                                                             )
-                                                            .on_hover_text("双击打开附件");
+                                                            .on_hover_text("双击打开附件 · 按住拖出文件");
+                                                        if lresp.dragged_by(egui::PointerButton::Primary) {
+                                                            let dist = ui.ctx().input(|i| {
+                                                                i.pointer
+                                                                    .press_origin()
+                                                                    .zip(i.pointer.interact_pos())
+                                                                    .map(|(a, b)| a.distance(b))
+                                                                    .unwrap_or(0.0)
+                                                            });
+                                                            if dist >= 4.0 {
+                                                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                                            }
+                                                            if dist >= 10.0 && action.drag_out_attachment.is_none() {
+                                                                action.drag_out_attachment = Some(att.id.clone());
+                                                            }
+                                                        } else if lresp.hovered() {
+                                                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                                        }
                                                         if lresp.double_clicked() {
                                                             action.open_attachment = Some(att.id.clone());
                                                         }

@@ -5,6 +5,7 @@ pub mod sidebar;
 pub mod theme;
 pub mod widgets;
 pub mod win_blur;
+pub mod win_drag;
 
 use crate::api::AppState;
 use crate::db::{self, Category, NewAttachment, NewPaper, Paper, PaperQuery, Settings, Stats, UpdateSettings};
@@ -89,6 +90,7 @@ pub struct LitManagerApp {
     started_at: Instant,
     startup_trimmed: bool,
     was_minimized: bool,
+    ignore_drops_until: Option<Instant>,
 }
 
 impl LitManagerApp {
@@ -173,6 +175,7 @@ impl LitManagerApp {
             started_at: Instant::now(),
             startup_trimmed: false,
             was_minimized: false,
+            ignore_drops_until: None,
         };
         app.reload_from_db();
         if let Some(first) = app.papers.first() {
@@ -438,6 +441,22 @@ impl LitManagerApp {
         }
     }
 
+    fn drag_out_paths(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        let existing: Vec<PathBuf> = paths.into_iter().filter(|p| p.exists() && p.is_file()).collect();
+        if existing.is_empty() {
+            self.show_toast("文件不存在或已被移动，无法拖出");
+            return;
+        }
+        let count = existing.len();
+        self.ignore_drops_until = Some(Instant::now() + Duration::from_secs(60));
+        let outcome = win_drag::start_file_drag(self.hwnd, &existing);
+        self.ignore_drops_until = Some(Instant::now() + Duration::from_millis(600));
+        ctx.request_repaint();
+        if outcome == win_drag::DragOutOutcome::Copied {
+            self.show_toast(format!("已拖出 {} 个文件", count));
+        }
+    }
+
     fn update_settings_db(&mut self, ctx: &egui::Context, upd: UpdateSettings) {
         let updated = {
             let conn = self.state.db.lock().unwrap();
@@ -592,8 +611,12 @@ impl eframe::App for LitManagerApp {
             0.22,
         );
 
-        // Drag & drop handling
-        let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        // Drag & drop handling (suppressed while dragging files out of LitManager)
+        let suppress_drop = self
+            .ignore_drops_until
+            .map(|t| Instant::now() < t)
+            .unwrap_or(false);
+        let hovering_files = !suppress_drop && ctx.input(|i| !i.raw.hovered_files.is_empty());
         let pointer_pos = ctx.input(|i| i.pointer.hover_pos().or(i.pointer.latest_pos()));
         let att_hover = hovering_files
             && self.selected_paper_id.is_some()
@@ -603,13 +626,17 @@ impl eframe::App for LitManagerApp {
                 .map(|(r, pos)| r.contains(pos))
                 .unwrap_or(false);
 
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.clone())
-                .collect()
-        });
+        let dropped: Vec<PathBuf> = if suppress_drop {
+            Vec::new()
+        } else {
+            ctx.input(|i| {
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect()
+            })
+        };
         if !dropped.is_empty() {
             let drop_on_att = self.selected_paper_id.is_some()
                 && self
@@ -1182,6 +1209,20 @@ impl eframe::App for LitManagerApp {
                         self.modal_open_time = ctx.input(|i| i.time);
                     }
                 }
+                if let Some(ids) = l_act.drag_out_papers {
+                    let paths: Vec<PathBuf> = ids
+                        .iter()
+                        .filter_map(|id| self.papers.iter().find(|x| &x.id == id))
+                        .map(|paper| {
+                            storage::resolve_abs_path(
+                                &self.state.data_dir,
+                                &paper.file_path,
+                                &paper.storage_mode,
+                            )
+                        })
+                        .collect();
+                    self.drag_out_paths(ctx, paths);
+                }
 
                 // 4. Right Inspector Panel
                 let selected_paper = self
@@ -1228,6 +1269,30 @@ impl eframe::App for LitManagerApp {
                 }
                 if let Some(id) = d_act.open_paper {
                     self.open_paper(&id);
+                }
+                if let Some(id) = d_act.drag_out_paper {
+                    if let Some(paper) = self.papers.iter().find(|x| x.id == id) {
+                        let abs = storage::resolve_abs_path(
+                            &self.state.data_dir,
+                            &paper.file_path,
+                            &paper.storage_mode,
+                        );
+                        self.drag_out_paths(ctx, vec![abs]);
+                    }
+                }
+                if let Some(aid) = d_act.drag_out_attachment {
+                    let att_opt = {
+                        let conn = self.state.db.lock().unwrap();
+                        db::get_attachment(&conn, &aid).ok().flatten()
+                    };
+                    if let Some(att) = att_opt {
+                        let abs = storage::resolve_abs_path(
+                            &self.state.data_dir,
+                            &att.file_path,
+                            &att.storage_mode,
+                        );
+                        self.drag_out_paths(ctx, vec![abs]);
+                    }
                 }
                 if let Some(id) = d_act.reveal_paper {
                     self.reveal_paper(&id);

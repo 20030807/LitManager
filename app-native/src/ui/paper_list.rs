@@ -27,6 +27,7 @@ pub struct ListAction {
     pub batch_add_tag: Option<(Vec<String>, String)>,
     pub batch_delete: Option<Vec<Paper>>,
     pub select_tag: Option<Option<String>>,
+    pub drag_out_papers: Option<Vec<String>>,
 }
 
 impl ListAction {
@@ -46,6 +47,7 @@ impl ListAction {
             batch_add_tag: None,
             batch_delete: None,
             select_tag: None,
+            drag_out_papers: None,
         }
     }
 }
@@ -711,6 +713,7 @@ pub fn show_paper_list_column(
             } else {
                 egui::ScrollArea::vertical()
                     .id_salt("paper_list_scroll")
+                    .drag_to_scroll(false)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
@@ -720,7 +723,7 @@ pub fn show_paper_list_column(
                             let is_checked = *multi_select_mode && selected_ids.contains(&paper.id);
                             let card_active = if *multi_select_mode { is_checked } else { is_selected };
                             let row_h = 94.0;
-                            let (rr_raw, rresp) = ui.allocate_exact_size(Vec2::new(row_w, row_h), Sense::click());
+                            let (rr_raw, rresp) = ui.allocate_exact_size(Vec2::new(row_w, row_h), Sense::click_and_drag());
                             let (hov, prs) = animate_button(ui, &rresp);
                             // Gentle macOS hover lift (2px up) on non-active cards
                             let lift_y = if card_active { 0.0 } else { -2.0 * hov };
@@ -1096,7 +1099,37 @@ pub fn show_paper_list_column(
                                 }
                             });
 
-                            if rresp.hovered() && !status_clicked && !star_clicked && !more_clicked {
+                            if rresp.dragged_by(egui::PointerButton::Primary)
+                                && !status_clicked
+                                && !star_clicked
+                                && !more_clicked
+                            {
+                                let dist = ui.ctx().input(|i| {
+                                    i.pointer
+                                        .press_origin()
+                                        .zip(i.pointer.interact_pos())
+                                        .map(|(a, b)| a.distance(b))
+                                        .unwrap_or(0.0)
+                                });
+                                if dist >= 4.0 {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                }
+                                if dist >= 10.0 && action.drag_out_papers.is_none() {
+                                    if *multi_select_mode
+                                        && selected_ids.contains(&paper.id)
+                                        && selected_ids.len() > 1
+                                    {
+                                        let ids: Vec<String> = papers
+                                            .iter()
+                                            .filter(|x| selected_ids.contains(&x.id))
+                                            .map(|x| x.id.clone())
+                                            .collect();
+                                        action.drag_out_papers = Some(ids);
+                                    } else {
+                                        action.drag_out_papers = Some(vec![paper.id.clone()]);
+                                    }
+                                }
+                            } else if rresp.hovered() && !status_clicked && !star_clicked && !more_clicked {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
                             if rresp.clicked() && !status_clicked && !star_clicked && !more_clicked {
