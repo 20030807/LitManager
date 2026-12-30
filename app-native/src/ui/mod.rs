@@ -91,6 +91,9 @@ pub struct LitManagerApp {
     startup_trimmed: bool,
     was_minimized: bool,
     ignore_drops_until: Option<Instant>,
+    drag_arm_ready: bool,
+    drag_cooldown_until: Option<Instant>,
+    last_heal_post: Option<Instant>,
 }
 
 impl LitManagerApp {
@@ -176,6 +179,9 @@ impl LitManagerApp {
             startup_trimmed: false,
             was_minimized: false,
             ignore_drops_until: None,
+            drag_arm_ready: true,
+            drag_cooldown_until: None,
+            last_heal_post: None,
         };
         app.reload_from_db();
         if let Some(first) = app.papers.first() {
@@ -448,9 +454,12 @@ impl LitManagerApp {
             return;
         }
         let count = existing.len();
+        self.drag_arm_ready = false;
         self.ignore_drops_until = Some(Instant::now() + Duration::from_secs(60));
         let outcome = win_drag::start_file_drag(self.hwnd, &existing);
+        ctx.stop_dragging();
         self.ignore_drops_until = Some(Instant::now() + Duration::from_millis(600));
+        self.drag_cooldown_until = Some(Instant::now() + Duration::from_millis(350));
         ctx.request_repaint();
         if outcome == win_drag::DragOutOutcome::Copied {
             self.show_toast(format!("已拖出 {} 个文件", count));
@@ -610,6 +619,32 @@ impl eframe::App for LitManagerApp {
             !self.sidebar_collapsed,
             0.22,
         );
+
+        // Self-healing guard against stale egui/winit drag state after OLE DoDragDrop returns.
+        let phys_down = win_drag::is_left_mouse_down();
+        let egui_down = ctx.input(|i| i.pointer.primary_down());
+        if !phys_down && (egui_down || ctx.dragged_id().is_some()) {
+            ctx.stop_dragging();
+            if let Some(h) = self.hwnd {
+                if self
+                    .last_heal_post
+                    .map(|t| t.elapsed() > Duration::from_millis(80))
+                    .unwrap_or(true)
+                {
+                    win_drag::send_mouse_release(h);
+                    self.last_heal_post = Some(Instant::now());
+                }
+            }
+            ctx.request_repaint();
+        }
+        let cooldown_done = self
+            .drag_cooldown_until
+            .map(|t| Instant::now() >= t)
+            .unwrap_or(true);
+        if !self.drag_arm_ready && !phys_down && !egui_down && cooldown_done {
+            self.drag_arm_ready = true;
+        }
+        let can_drag_out = self.drag_arm_ready && phys_down && cooldown_done;
 
         // Drag & drop handling (suppressed while dragging files out of LitManager)
         let suppress_drop = self
@@ -1064,6 +1099,7 @@ impl eframe::App for LitManagerApp {
                     self.selected_paper_id.as_deref(),
                     &mut self.multi_select_mode,
                     &mut self.selected_ids,
+                    can_drag_out,
                 );
                 if let Some(t) = l_act.select_tag {
                     self.selected_tag = t;
@@ -1241,6 +1277,7 @@ impl eframe::App for LitManagerApp {
                     &mut self.draft,
                     &mut self.detail_tab,
                     att_hover,
+                    can_drag_out,
                 );
                 if d_act.att_box_rect.is_some() {
                     self.att_box_rect = d_act.att_box_rect;

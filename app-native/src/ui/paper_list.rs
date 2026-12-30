@@ -71,6 +71,7 @@ pub fn show_paper_list_column(
     selected_paper_id: Option<&str>,
     multi_select_mode: &mut bool,
     selected_ids: &mut HashSet<String>,
+    can_drag_out: bool,
 ) -> ListAction {
     let mut action = ListAction::none();
     let cat_map: HashMap<&str, &Category> = categories.iter().map(|c| (c.id.as_str(), c)).collect();
@@ -1099,7 +1100,8 @@ pub fn show_paper_list_column(
                                 }
                             });
 
-                            if rresp.dragged_by(egui::PointerButton::Primary)
+                            if can_drag_out
+                                && rresp.dragged_by(egui::PointerButton::Primary)
                                 && !status_clicked
                                 && !star_clicked
                                 && !more_clicked
@@ -1111,10 +1113,10 @@ pub fn show_paper_list_column(
                                         .map(|(a, b)| a.distance(b))
                                         .unwrap_or(0.0)
                                 });
-                                if dist >= 4.0 {
+                                if dist >= 6.0 {
                                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                                 }
-                                if dist >= 10.0 && action.drag_out_papers.is_none() {
+                                if dist >= 14.0 && action.drag_out_papers.is_none() {
                                     if *multi_select_mode
                                         && selected_ids.contains(&paper.id)
                                         && selected_ids.len() > 1

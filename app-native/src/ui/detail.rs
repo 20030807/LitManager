@@ -83,6 +83,7 @@ pub fn show_detail_panel(
     draft: &mut PaperDraft,
     active_tab: &mut usize,
     att_drag_hover: bool,
+    can_drag_out: bool,
 ) -> DetailAction {
     let mut action = DetailAction::none();
 
@@ -562,7 +563,7 @@ pub fn show_detail_panel(
                                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                             let (tr, tresp) = ui.allocate_exact_size(Vec2::new(62.0, 80.0), Sense::click_and_drag());
                                             paint_paper_thumbnail(ui.painter(), tr, &paper.venue, &paper.title, &paper.file_name, p);
-                                            if tresp.dragged_by(egui::PointerButton::Primary) {
+                                            if can_drag_out && tresp.dragged_by(egui::PointerButton::Primary) {
                                                 let dist = ui.ctx().input(|i| {
                                                     i.pointer
                                                         .press_origin()
@@ -570,10 +571,10 @@ pub fn show_detail_panel(
                                                         .map(|(a, b)| a.distance(b))
                                                         .unwrap_or(0.0)
                                                 });
-                                                if dist >= 4.0 {
+                                                if dist >= 6.0 {
                                                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                                                 }
-                                                if dist >= 10.0 && action.drag_out_paper.is_none() {
+                                                if dist >= 14.0 && action.drag_out_paper.is_none() {
                                                     action.drag_out_paper = Some(paper.id.clone());
                                                 }
                                             } else if tresp.hovered() {
@@ -674,7 +675,7 @@ pub fn show_detail_panel(
                                                                 .sense(Sense::click_and_drag()),
                                                             )
                                                             .on_hover_text("双击打开附件 · 按住拖出文件");
-                                                        if lresp.dragged_by(egui::PointerButton::Primary) {
+                                                        if can_drag_out && lresp.dragged_by(egui::PointerButton::Primary) {
                                                             let dist = ui.ctx().input(|i| {
                                                                 i.pointer
                                                                     .press_origin()
@@ -682,10 +683,10 @@ pub fn show_detail_panel(
                                                                     .map(|(a, b)| a.distance(b))
                                                                     .unwrap_or(0.0)
                                                             });
-                                                            if dist >= 4.0 {
+                                                            if dist >= 6.0 {
                                                                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                                                             }
-                                                            if dist >= 10.0 && action.drag_out_attachment.is_none() {
+                                                            if dist >= 14.0 && action.drag_out_attachment.is_none() {
                                                                 action.drag_out_attachment = Some(att.id.clone());
                                                             }
                                                         } else if lresp.hovered() {

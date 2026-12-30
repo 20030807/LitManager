@@ -43,6 +43,7 @@ mod imp {
     const GMEM_MOVEABLE: u32 = 0x0002;
     const GMEM_ZEROINIT: u32 = 0x0040;
     const VK_LBUTTON: i32 = 0x01;
+    const WM_CANCELMODE: u32 = 0x001F;
     const WM_LBUTTONUP: u32 = 0x0202;
 
     #[repr(C)]
@@ -132,6 +133,19 @@ mod imp {
     extern "system" {
         fn GetAsyncKeyState(v_key: i32) -> i16;
         fn PostMessageW(hwnd: Hwnd, msg: u32, w_param: usize, l_param: isize) -> Bool;
+        fn ReleaseCapture() -> Bool;
+    }
+
+    pub fn is_left_mouse_down() -> bool {
+        unsafe { (GetAsyncKeyState(VK_LBUTTON) as u16 & 0x8000) != 0 }
+    }
+
+    pub fn send_mouse_release(hwnd: isize) {
+        unsafe {
+            let _ = ReleaseCapture();
+            let _ = PostMessageW(hwnd, WM_CANCELMODE, 0, 0);
+            let _ = PostMessageW(hwnd, WM_LBUTTONUP, 0, 0);
+        }
     }
 
     fn normalize_win_path(p: &PathBuf) -> Option<String> {
@@ -471,6 +485,9 @@ mod imp {
     };
 
     pub fn start_file_drag(hwnd: Option<isize>, paths: &[PathBuf]) -> DragOutOutcome {
+        if !is_left_mouse_down() {
+            return DragOutOutcome::Cancelled;
+        }
         let normalized: Vec<String> = paths.iter().filter_map(normalize_win_path).collect();
         if normalized.is_empty() {
             return DragOutOutcome::Failed;
@@ -505,10 +522,10 @@ mod imp {
                 OleUninitialize();
             }
 
-            // Ensure winit/egui cleanly releases left mouse button state after modal OLE drag loop.
+            // Ensure winit/egui cleanly clears mouse capture and left-button state after OLE drag.
             if let Some(h) = hwnd {
-                if GetAsyncKeyState(VK_LBUTTON) >= 0 {
-                    let _ = PostMessageW(h, WM_LBUTTONUP, 0, 0);
+                if !is_left_mouse_down() {
+                    send_mouse_release(h);
                 }
             }
 
@@ -531,6 +548,12 @@ mod imp {
     pub fn start_file_drag(_hwnd: Option<isize>, _paths: &[PathBuf]) -> DragOutOutcome {
         DragOutOutcome::Failed
     }
+
+    pub fn is_left_mouse_down() -> bool {
+        true
+    }
+
+    pub fn send_mouse_release(_hwnd: isize) {}
 }
 
-pub use imp::start_file_drag;
+pub use imp::{is_left_mouse_down, send_mouse_release, start_file_drag};
