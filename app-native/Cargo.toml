@@ -1,6 +1,6 @@
 [package]
 name = "lit-manager"
-version = "2.0.3"
+version = "2.0.4"
 description = "Pure Rust Native Windows Literature Reading Manager"
 authors = ["zelthar"]
 edition = "2021"
